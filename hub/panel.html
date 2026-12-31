@@ -1,0 +1,751 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ToolOne 控制面板</title>
+<link rel="icon" href="data:,">
+<style nonce="__NONCE__">
+:root{--bg:#f3f5f3;--card:#fff;--ink:#1b2420;--soft:#5b6962;--line:#dbe1dd;--go:#14684a;--on:#fff;--warn:#9a5b00;--warn2:#fff3dc;--bad:#a8321f;--mono:Consolas,"Cascadia Mono",monospace;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#141816;--card:#1d2320;--ink:#e6ece8;--soft:#9aa8a1;--line:#323b36;--go:#5dbb93;--on:#10211a;--warn:#e9b45c;--warn2:#3a2d14;--bad:#f0907d}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Microsoft YaHei UI","Segoe UI",system-ui,sans-serif}
+header{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
+.bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:12px 24px 10px;max-width:1240px;margin:0 auto}
+.navrow{display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px;max-width:1240px;margin:0 auto;padding-right:24px}
+nav{display:flex;gap:4px;padding:0 16px;overflow-x:auto;margin-right:auto}
+#closePref{display:flex;align-items:center;gap:5px;cursor:pointer;color:var(--ink)}
+#closePref input{margin:0;accent-color:var(--go)}
+@media(max-width:950px){.navrow{padding:0 0 8px}.navrow nav{width:100%}#closePref,#closeHint{margin-left:16px}}
+nav button{border:0;border-radius:0;padding:8px 12px 9px;border-bottom:3px solid transparent;color:var(--soft);white-space:nowrap}
+nav button[aria-selected=true]{color:var(--ink);border-color:var(--go);font-weight:600}
+h1{font-size:18px;margin:0}h2{font-size:16px;margin:0 0 10px}h3{font-size:14px;margin:18px 0 6px}p{margin:0 0 10px}.soft{color:var(--soft);font-size:13px}
+.grow{flex:1}
+main{max-width:1240px;margin:0 auto;padding:18px 24px 40px}
+.page{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}.page>*{min-width:0}
+.wide{grid-column:1/-1}.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;min-width:0}
+section.alert{border-color:var(--warn);background:var(--warn2);margin-bottom:16px}
+button,select{font:inherit;font-size:14px;padding:6px 13px;border:1px solid var(--line);border-radius:7px;background:transparent;color:inherit;cursor:pointer}
+select{background:var(--card);padding:5px 8px}
+button:hover{border-color:var(--soft)}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--go);outline-offset:2px}button:disabled{opacity:.5;cursor:default}
+.main{background:var(--go);border-color:var(--go);color:var(--on)}.danger{color:var(--bad)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.seg button{border:0;border-radius:0}.seg button[aria-pressed=true]{background:var(--go);color:var(--on)}
+.row{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.row:first-child{border-top:0}
+.row .t{flex:1;min-width:0;overflow-wrap:anywhere}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sw{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line);cursor:pointer}.sw:first-of-type{border-top:0}.sw input{margin:5px 0 0;width:16px;height:16px;flex:none;accent-color:var(--go)}.sw span{min-width:0;overflow-wrap:anywhere}.sw .soft{display:block}
+#groups>div+div>.sw{border-top:1px solid var(--line)}
+.list{max-height:420px;overflow:auto}
+code,pre,textarea{font-family:var(--mono);font-size:13px}pre{margin:8px 0;padding:10px;background:var(--bg);color:var(--ink);border-radius:7px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}
+.url{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 12px}.url code{flex:1;min-width:0;padding:8px 10px;background:var(--bg);border-radius:7px;overflow-wrap:anywhere}
+.code{font:700 34px/1.3 var(--mono);letter-spacing:.08em}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--soft);margin-right:6px;flex:none}.dot.on{background:var(--go)}.dot.wait{background:var(--warn)}.dot.err{background:var(--bad)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}
+input[type=text],textarea{font-size:14px;padding:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:inherit;min-width:0;flex:1}input[type=text]{font-family:inherit}textarea{width:100%;min-height:96px;font-size:13px}
+ol{margin:0;padding-left:20px}li{margin-bottom:6px}
+.client{border:1px solid var(--line);border-radius:9px;padding:14px 16px;margin-top:12px}.client.off{opacity:.75}
+.client .top{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.client .name{font-weight:600;font-size:16px;overflow-wrap:anywhere}
+.tag{font-size:12px;padding:1px 8px;border:1px solid var(--line);border-radius:20px;color:var(--soft);white-space:nowrap}
+.facts{display:flex;flex-wrap:wrap;gap:2px 18px;margin:6px 0 10px;font-size:13px;color:var(--soft)}
+.checks{display:flex;flex-wrap:wrap;gap:4px 16px}.checks label{font-size:13px;display:inline-flex;gap:6px;align-items:center;cursor:pointer}.checks input{accent-color:var(--go)}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:right;padding:6px 8px;border-top:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}th{color:var(--soft);font-weight:400;border-top:0}th:first-child,td:first-child{text-align:left;white-space:normal}
+.scroll{overflow-x:auto}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);max-width:min(620px,90vw);padding:10px 16px;border-radius:8px;background:var(--ink);color:var(--card);white-space:pre-wrap;z-index:5}
+details summary{cursor:pointer}details{margin-top:8px}
+@media(max-width:860px){.page{grid-template-columns:minmax(0,1fr)}main{padding:14px 16px}.bar{padding:12px 16px 8px}nav{padding:0 8px}}
+@media(max-width:480px){.seg button{padding:6px 9px}}
+#geminiSetup{border-top:1px solid var(--line);margin-top:16px;padding-top:12px}
+#geminiSetup summary{cursor:pointer;color:var(--go);overflow-wrap:anywhere}
+#geminiSetup p,#oauthList{margin:10px 0 0}
+#oauthOut{padding:4px 12px 12px;border:1px solid var(--line);border-radius:8px;margin-top:12px}
+#oauthOut p{margin-bottom:8px}
+#directPane select{max-width:100%;min-width:0}
+.mapping-fields{display:grid;gap:10px;margin:12px 0}
+.mapping-fields label{display:grid;gap:4px;min-width:0}
+.mapping-fields input,.mapping-fields select{min-width:0;width:100%;box-sizing:border-box}
+#mappingResult{overflow-wrap:anywhere}
+#directRoot{display:block;width:100%;margin:5px 0 12px}
+#directOut{overflow-wrap:anywhere;margin-top:12px}
+#directOut code{display:block;white-space:normal;overflow-wrap:anywhere;padding:10px;background:var(--bg)}
+#directPane .url input{flex:1 1 150px}
+#directPane p:last-child,#pairs p:last-child{margin-bottom:0}
+#pairs{margin-bottom:16px;padding:12px 18px}
+#pairTitle{margin:0;font-size:15px}
+#pairList .row{flex-wrap:wrap}
+#pairList .t{flex-basis:220px}
+#jumpPairs{color:var(--warn);border-color:currentColor}
+#folderDialog{width:min(94vw,600px);background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:14px;padding:20px}
+#folderDialog::backdrop{background:#101a1770}
+#folderItems{display:grid;height:min(34vh,320px);overflow:auto;align-content:start;border-block:1px solid var(--line);margin:12px 0}
+#folderItems button{text-align:left;padding:9px;border:0;overflow-wrap:anywhere;white-space:pre-wrap}
+#folderItems button::before{content:'›';margin-right:10px;color:var(--go)}
+#folderLinks{margin-top:8px;max-height:90px;overflow:auto}
+#folderLinks button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;color:var(--go);font-size:13px}
+#folderNote{margin:12px 0}
+body.inbox header,body.inbox main>:not(#asks,#qs,#inboxStatus){display:none!important}
+#panelAddress{overflow-wrap:anywhere}
+/* PLUGIN_STYLES */
+#serverLogin{max-width:440px;margin:10vh auto;padding:25px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px}
+#serverLogin input{border-radius:8px;background:var(--bg);color:var(--ink);border:1px solid var(--line);width:100%;padding:11px;margin:9px 0 12px}
+#serverLogin code{display:block;background:var(--bg);padding:10px 12px;border-radius:7px;margin-bottom:15px;user-select:all}
+#serverLogin h1{margin-bottom:12px}
+#serverLogin p:last-child{margin:14px 0 0}
+body:has(#serverLogin:not([hidden]))>:not(#serverLogin){display:none}
+</style>
+</head>
+<body>
+<form id="serverLogin" hidden autocomplete="off">
+  <h1>ToolOne · 服务器管理</h1>
+  <p class="soft"><span id="accessHint">请保持 SSH 端口转发。</span>在服务器的安装目录执行以下命令，复制本次启动的管理码。</p>
+  <code>bash start.sh code</code>
+  <label for="serverKey">管理码</label>
+  <input id="serverKey" type="password" autocomplete="off" required maxlength="64" placeholder="仅在此输入，请勿发给助手">
+  <div class="btns"><button type="submit" class="main" id="unlock">进入面板</button><span role="alert" class="danger" id="unlockError"></span></div>
+  <p class="soft">管理码与助手配对码不同。服务重启后管理码会更新。</p>
+</form>
+<header>
+  <div class="bar"><h1>ToolOne</h1><span id="live" role="status"></span>
+    <button id="jumpPairs" hidden>查看配对码</button><span class="grow"></span>
+    <div class="seg" id="modes" role="group" aria-label="权限模式"></div><button id="pause" class="danger"></button>
+    <button id="lockServer" hidden>锁定面板</button>
+    <button id="quit" class="danger">退出 ToolOne</button></div>
+  <div class="navrow">
+    <nav role="tablist" id="tabs"></nav>
+    <label class="soft" id="closePref" hidden><input type="checkbox" id="exitOnClose"> 关闭最后一个面板时退出</label>
+    <span class="soft" id="closeHint">关窗后继续在后台运行</span>
+  </div>
+</header>
+<main>
+  <section id="inboxStatus" hidden><h1>ToolOne · 本机助手</h1><p id="inboxMessage" class="soft" role="status">正在获取待处理请求…</p></section>
+  <section class="alert" role="status" id="oldService" hidden><h2>后台仍在运行旧版 ToolOne</h2><p id="oldHelp"></p><button class="main" id="upgrade">重启并加载新版</button></section>
+  <section class="alert" id="asks" hidden><h2>等你确认的操作</h2><div id="askList"></div></section>
+  <section class="alert" id="qs" hidden><h2>助手有事找你</h2><div id="qList"></div></section>
+  <section id="pairs" hidden>
+    <h2 id="pairTitle" role="status">8 位配对码</h2>
+    <div id="pairList"></div>
+    <p class="soft" id="pairHelp"></p>
+  </section>
+
+  <div class="page" data-page="home">
+    <p class="wide soft" id="modeHelp"></p>
+    <section>
+      <h2>公网连接</h2>
+      <p id="tunnelState"></p>
+      <div id="online" hidden>
+        <div class="url"><code id="publicUrl"></code><button id="copyUrl">复制</button></div>
+        <ol class="soft">
+          <li><b>Claude</b>：设置 → 连接器 → 添加自定义连接器，粘贴地址，选择 OAuth 和 Automatic registration (DCR)，点 Add，再点 Connect。</li>
+          <li id="geminiHelp"><b>Gemini</b>：设置 → 关联应用 → 添加自定义应用，粘贴完整地址。自动注册失败时，展开下方的“Gemini 手动连接”。</li>
+          <li>授权页打开后，回到面板顶部查看 8 位配对码，再填回授权页。</li>
+          <li>首次安装默认只读。确认共享范围后，按需调整权限。</li>
+          <li>其他服务没有登录页面时，到“已连接”页新建专属密钥。</li>
+        </ol>
+      </div>
+      <div id="offline">
+        <p class="soft">网页版助手从云端访问你的电脑，所以需要一个公网 HTTPS 地址。打开后，登录需要配对，已授权的助手和有效密钥也能访问。</p>
+        <div class="btns"><button class="main" data-tunnel="tailscale">用 Tailscale Funnel 开放公网</button><button data-tunnel="cloudflare">用 Cloudflare 临时地址</button></div>
+        <p class="soft" id="tunnelHelp"></p>
+        <details><summary class="soft">其他方式：ngrok、自己的域名</summary>
+          <h3>ngrok</h3><div class="url"><input type="text" id="ngrokUrl" placeholder="固定地址，可不填：https://xxx.ngrok-free.app" aria-label="ngrok 固定地址"><button data-tunnel="ngrok" data-url="ngrokUrl">打开</button></div>
+          <h3>Cloudflare 命名隧道（有自己的域名）</h3><div class="url"><input type="text" id="cfName" placeholder="隧道名" aria-label="隧道名"><input type="text" id="cfUrl" placeholder="https://tool.example.com" aria-label="隧道网址"><button data-tunnel="named" data-url="cfUrl" data-name="cfName">打开</button></div>
+          <h3>自己转发</h3><div class="url"><input type="text" id="custom" placeholder="https://tool.example.com" aria-label="自己的网址"><button data-tunnel="custom" data-url="custom">使用</button></div><p class="soft">请自行把它转发到本机端口，并保留原来的 Host。</p>
+        </details>
+      </div>
+      <div class="btns"><button id="closeTunnel" class="danger">关闭公网连接</button><label class="soft"><input type="checkbox" id="auto"> 下次启动时自动打开</label></div>
+      <details id="geminiSetup">
+        <summary><b>Gemini 手动连接 · 客户端 ID 和密钥</b></summary>
+        <p id="regStatus" class="soft" role="status"></p>
+        <p>Gemini 提示“未能自动向此服务器注册”时，在“其他设置”中点“复制重定向 URI”，粘贴到下方。</p>
+        <label for="redirectUri">重定向 URI</label>
+        <div class="url"><input id="redirectUri" type="text" autocomplete="off" spellcheck="false" maxlength="2048" placeholder="https://oauth-redirect.googleusercontent.com/r/…"></div>
+        <button id="makeOAuth" class="main">生成客户端 ID 和密钥</button>
+        <div id="oauthOut" aria-live="polite" hidden></div>
+        <p class="soft">只填入你发起连接的 Gemini 窗口。新建客户端不会直接授权。点“下一个”打开授权页后，面板顶部才会显示 8 位配对码。</p>
+        <div id="oauthList"></div>
+      </details>
+
+    </section>
+    <div class="stack">
+      <section id="directPane" hidden>
+        <h2>快速直连 <span class="tag">无需配对码</span></h2>
+        <p class="soft">适合支持仅填网址的 MCP 客户端。完整链接就是密钥，拿到链接的人可直接访问。请勿发到聊天或截图中。</p>
+        <p id="directTarget"></p>
+        <label for="directRoot">只读共享文件夹</label>
+        <select id="directRoot"></select>
+        <div class="url"><input type="text" id="directName" maxlength="40" placeholder="名称（可选）" aria-label="直连名称">
+          <select id="directDays" aria-label="直连有效期"><option value="1">1 天</option><option value="7" selected>7 天</option><option value="30">30 天</option></select>
+        </div>
+        <div class="btns"><button id="makeDirect" class="main">生成直连链接</button><button id="manageDirect">管理与吊销</button></div>
+        <div id="directOut" hidden></div>
+      </section>
+      <section><h2>文件改动</h2><div class="list" id="changes"></div></section>
+    </div>
+    <section class="wide" id="running" hidden><h2>正在运行</h2><div id="jobList"></div></section>
+    <section class="wide"><h2>最近活动</h2><div class="list" id="activity"></div></section>
+  </div>
+
+  <div class="page" data-page="clients" hidden>
+    <section class="wide">
+      <div class="btns"><h2 class="grow">已连接的助手</h2><button id="revokeAll" class="danger">全部吊销</button></div>
+      <p class="soft">每个助手的权限可以单独收紧，不会超过上面的总模式。吊销后凭证立即作废，正在运行的命令也会停止。直连需要生成新链接，OAuth 需要重新配对。</p>
+      <div id="conns"></div>
+    </section>
+    <section>
+      <h2>新建专属密钥</h2>
+      <p class="soft">给没有登录页面的服务用，例如 Open WebUI、Dify、自定义 GPT。这里的密钥不能填入 OAuth 客户端密钥栏。</p>
+      <button id="jumpOAuth">Gemini 手动连接</button>
+      <div class="url"><input type="text" id="keyName" placeholder="名称，如 Open WebUI" maxlength="40" aria-label="密钥名称"><select id="keyDays" aria-label="有效期"><option value="30">30 天</option><option value="90" selected>90 天</option><option value="365">一年</option><option value="7">7 天</option></select><button id="makeKey" class="main">新建</button></div>
+      <div id="keyOut" hidden></div>
+    </section>
+    <section>
+      <h2>新连接</h2>
+      <div class="url"><span>默认权限</span><select id="newMode"></select></div>
+      <h3>最近的连接请求</h3><div class="list" id="attempts"></div>
+    </section>
+  </div>
+
+  <div class="page" data-page="access" hidden>
+    <section class="wide">
+      <h2>运行命令</h2>
+      <label class="sw"><input type="checkbox" id="confirmFiles"><span>文件修改前逐次确认<span class="soft">助手通过内置工具写入、编辑、整理或撤销文件前，需在本面板批准。命令和插件需单独限制。</span></span></label>
+      <label class="sw"><input type="checkbox" id="askRisky"><span><span id="askLabel">有风险的命令先在面板中确认</span><span class="soft" id="askHelp"></span></span></label>
+      <div class="row"><div class="t"><div id="allState"></div><div class="soft">包括三项：命令不再询问、全部文件、受保护的位置。对所有助手生效，在“已连接”里单独限制过的除外。</div></div><button id="everything"></button></div>
+    </section>
+    <section>
+      <h2>可以访问哪些文件</h2>
+      <p class="soft" id="scope"></p>
+      <label class="sw"><input type="checkbox" id="allFiles"><span>全部文件<span class="soft">整台电脑的本机磁盘，不用逐个添加文件夹</span></span></label>
+      <label class="sw"><input type="checkbox" id="unlocked"><span>开放受保护的位置<span class="soft">允许读写系统目录、程序目录、开机启动项，以及密钥和登录凭据。仍受操作系统权限限制。</span></span></label>
+      <label class="sw"><input type="checkbox" id="mask"><span>遮盖密钥内容<span class="soft">把结果里像密钥的文字换成“已遮盖密钥”再发给助手。需要助手直接编辑密钥时可以关掉。</span></span></label>
+      <p class="soft">ToolOne 自己的程序和登录数据始终不开放，否则助手可以给自己改权限。磁盘根目录、桌面、文档这类文件夹始终不能整个删除或移动。</p>
+    </section>
+    <section>
+      <h2>共享文件夹</h2>
+      <div id="roots"></div>
+      <div class="btns"><button class="main" id="pick">添加文件夹</button></div>
+      <div class="url"><input type="text" id="typed" placeholder="或粘贴文件夹的完整路径" aria-label="文件夹路径"><button id="addTyped">添加</button></div>
+    </section>
+    <section>
+      <h2>路径映射</h2>
+      <p class="soft">把容器或另一台电脑的项目路径对应到本机共享文件夹。映射也会应用到本机同名的绝对路径。</p>
+      <div id="pathMappings"></div>
+      <div class="mapping-fields">
+        <label>来源系统<select id="mappingStyle"><option value="posix">macOS、Linux 或容器</option><option value="win32">Windows</option></select></label>
+        <label>来源目录<input type="text" id="mappingSource" maxlength="1000" placeholder="/mnt/work/app"></label>
+        <label>目标共享文件夹<select id="mappingRoot"></select></label>
+        <label>内部目录<input type="text" id="mappingSubdir" maxlength="1000" placeholder="例如 src，留空表示共享文件夹本身"></label>
+      </div>
+      <div class="btns"><button class="main" id="saveMapping">保存路径映射</button><button id="cancelMapping" hidden>取消编辑</button></div>
+      <div class="url"><input type="text" id="mappingExample" maxlength="1000" placeholder="输入一个来源路径" aria-label="试算路径"><button id="tryMapping">试算路径</button></div>
+      <p id="mappingResult" class="soft" role="status"></p>
+    </section>
+  </div>
+
+  <div class="page" data-page="tools" hidden>
+    <div class="stack">
+      <section><h2>功能开关</h2><p class="soft">读写文件、搜索、备忘录始终可用。改了开关后，网页助手要刷新一次连接器才能看到新工具。</p><div id="groups"></div></section>
+      <section><h2>本机助手</h2><p class="soft">打开后，网页助手可以把大任务交给它们。会消耗那个产品自己的额度。</p><div id="agents"></div></section>
+    </div>
+    <div class="stack">
+      <section><h2>插件管理</h2><p class="soft">查看本机 MCP 配置，按工具和助手分配权限。</p><button id="openPlugins">打开插件管理</button></section>
+      <section><h2>启动和提醒</h2>
+        <div class="url"><code id="panelAddress"></code><button id="copyPanel">复制面板地址</button></div>
+        <div id="prefs"></div>
+        <h3>允许直接调用的网站</h3><p class="soft">给网页扩展使用，一般留空。</p><div class="url"><input type="text" id="origins" placeholder="https://example.com" aria-label="网站地址"><button id="saveOrigins">保存</button></div>
+        <details><summary class="soft">Claude 桌面版 / Claude Code（不需要公网）</summary><p class="soft">把下面的内容加进软件的 MCP 设置，然后重启它。</p><p class="soft" id="stdioHelp">配置只适用于本机，移动安装目录后请重新复制。</p><pre id="stdio"></pre><button id="copyStdio">复制</button></details>
+        <div class="btns"><button id="restart">重启 ToolOne</button></div></section>
+    </div>
+  </div>
+
+  <div id="vc" class="page" data-page="credentials" hidden>
+    <section class="wide">
+      <div class="pc-line"><h2 class="grow">凭据管理中心</h2><button id="vcPlugins">管理插件</button></div>
+      <div id="vcState"></div>
+    </section>
+    <section class="wide"><h2>账号与密钥</h2>
+      <p class="soft">每个账号有独立的登录和助手权限。这里只显示字段名，不显示已保存的密钥。</p>
+      <div id="vcEntries"></div>
+    </section>
+  </div>
+  <div id="pc" class="page" data-page="plugins" hidden>
+    <section class="wide pc-head">
+      <div class="pc-line"><div class="grow"><h2>插件管理</h2><div class="soft" id="pcSummary"></div></div>
+        <button id="pcVault">凭据中心</button><button id="pcScan" class="main">扫描本机</button><button id="pcFolder">扫描目录</button><button id="pcAdd">手动添加</button></div>
+      <div class="soft pc-scope">扫描客户端配置、同级 MCP 目录和 npm / pip / uv 常用安装位置。自选目录会保留，不会共享给助手。</div>
+      <div id="pcFolders"></div>
+      <div id="pcProgress" class="soft" role="status"></div>
+      <div class="pc-line pc-status"><div id="pcGate"></div><span id="pcHint" class="soft grow"></span></div>
+    </section>
+    <section class="wide" id="pcManual" hidden>
+      <div class="pc-line"><h2 class="grow">添加 MCP 服务</h2><button id="pcCancel">关闭</button></div>
+      <p class="soft">粘贴 mcpServers、servers 或服务名与配置组成的 JSON。配置保存在本机，添加时不会运行。仅使用可信来源。</p>
+      <textarea id="pluginText" autocomplete="off" spellcheck="false" aria-label="插件设置" placeholder='{"demo":{"command":"node","args":["server.mjs"]}}'></textarea>
+      <div class="btns"><button id="addPlugin" class="main">加入插件</button></div>
+      <h3>常用配置</h3><div id="presets" class="btns"></div>
+      <p class="soft">GitHub、Notion 和 Microsoft Learn 可从「远程插件」一键添加。其他支持同源 OAuth 动态注册的 HTTPS 插件，可在配置中加入 <code>"browserOAuth": true</code>，无需填写令牌。</p>
+    </section>
+    <div class="wide pc-line pc-seg" id="pcViews"></div>
+    <section id="pcRemote" class="wide" hidden>
+      <h2>远程插件</h2>
+      <p class="soft">一键保存服务地址，不下载程序。登录或检测后，选择工具和助手才会开放调用。</p>
+      <div id="remoteCards"></div>
+      <details id="customRemote">
+        <summary>添加其他远程 MCP 服务</summary>
+        <p class="soft">使用可信服务提供的 Streamable HTTP 地址。不要把密钥写在网址里。浏览器登录需要服务支持同源 OAuth 动态注册和 PKCE。</p>
+        <div class="pc-line">
+          <input type="text" id="remoteName" placeholder="插件名称" aria-label="插件名称" maxlength="64">
+          <input type="text" id="remoteUrl" placeholder="https://example.com/mcp" aria-label="HTTPS 服务地址" autocomplete="off" spellcheck="false">
+          <select id="remoteAuth" aria-label="登录方式"><option value="none">无需登录</option><option value="oauth">浏览器登录</option><option value="bearer">访问令牌（Bearer）</option></select>
+          <button class="main" id="remoteAdd">加入插件</button>
+        </div>
+      </details>
+    </section>
+    <section class="pc-list" id="pcList">
+      <div class="pc-line pc-filters"><input type="text" id="pcSearch" aria-label="搜索插件" placeholder="搜索名称、来源或工具">
+      <select id="pcFilter" aria-label="筛选插件"></select></div>
+      <div id="pcSources" class="soft"></div>
+      <div id="plugins"></div>
+    </section>
+    <section id="pcDetail"></section>
+    <div class="wide soft pc-foot">扫描和加入插件不会启动程序。检测连接会启动程序或访问服务，请先核对来源。在“已添加”中可移除插件，原程序和文件会保留。</div>
+  </div>
+  <div class="page" data-page="logs" hidden>
+    <section class="wide"><div class="btns"><h2 class="grow">体检</h2><button id="check" class="main">开始检查</button></div><div id="doctor"><p class="soft">检查公网地址、已装的程序和各项功能是否正常。</p></div></section>
+    <section class="wide"><h2>各工具用量</h2><div class="scroll"><table><thead><tr><th>工具</th><th>次数</th><th>出错</th><th>平均</th><th>95% 以内</th><th>最慢</th></tr></thead><tbody id="metrics"></tbody></table></div></section>
+    <section class="wide"><div class="btns"><h2 class="grow">操作记录</h2><select id="logClient" aria-label="按助手筛选"></select><label class="soft"><input type="checkbox" id="logErrors"> 只看出错</label><button id="logRefresh">刷新</button></div><div class="list" id="logs"></div></section>
+  </div>
+</main>
+<dialog id="folderDialog" aria-labelledby="folderTitle">
+  <h2 id="folderTitle">共享文件夹</h2>
+  <div class="url"><button id="folderUp">上一级</button><input id="folderPath" aria-label="当前目录" spellcheck="false"><button id="folderGo">前往</button></div>
+  <div class="btns" id="folderLinks"></div>
+  <div id="folderItems"></div>
+  <p id="folderNote" role="status" class="soft"></p>
+  <div class="btns"><span class="grow"></span><button id="folderCancel">取消</button><button id="folderSave" class="main" disabled>共享此目录</button></div>
+</dialog>
+<div id="toast" role="alert" hidden></div>
+<script nonce="__NONCE__">
+'use strict';
+let KEY='__KEY__';
+const inbox='__INBOX__'==='yes';
+const privatePanel=location.hostname.endsWith('.ts.net');
+const headless=!inbox&&!KEY,$=id=>document.getElementById(id);
+const HELP={readonly:'只读：可以查看和搜索，不能改文件或运行命令。',careful:'谨慎：改文件自动执行（可撤销），每条命令都要你确认。浏览器和桌面只能看，不能操作。',auto:'自动：改文件和普通命令直接执行。删除、推送、改系统设置这类有风险的命令仍会问你，但识别不可能完全，请只处理可信的项目。',full:'完全放行：所有命令都直接执行，包括删除、推送和改系统设置，不再询问。命令造成的损失无法撤销，建议只在你盯着的时候短时间使用。'};
+const TOOL_ERR='连接不上 ToolOne，请重新运行启动脚本。',TABS={home:'总览',clients:'已连接',access:'权限',tools:'功能',plugins:'插件',credentials:'凭据',logs:'记录'};
+const WARN={
+  full:'命令全部直接执行，不再问你？\n\n包括删除文件、推送代码和修改系统设置，命令造成的损失无法撤销。网页或文件里的恶意文字也可能诱导助手这样做。',
+  everything:'给予全部权限？\n\n会同时打开三项：\n1. 所有命令直接执行，不再询问\n2. 读写整台电脑的文件\n3. 读写受保护的位置，包括密码、密钥和浏览器登录资料\n\n读到的内容会发给对应的 AI 服务，发出去收不回来。命令造成的损失无法撤销。',
+  allFiles:'开放整台电脑的文件？\n\n助手将能读写所有磁盘里的文档、照片等个人文件，读到的内容会发给对应的 AI 服务。改动可以撤销，随时可以在这里关掉。',
+  unlocked:'开放受保护的位置？\n\n助手将能读到密码、密钥和浏览器登录资料，并能修改系统目录和开机启动项。这些内容会发给对应的 AI 服务，发出去就收不回来。\n\n建议只在需要时打开，用完关掉。',
+  unmask:'不再遮盖密钥？\n\n助手读到的密钥会原样发给对应的 AI 服务。',
+  agents:'打开“派活给本机助手”？\n\n网页助手将能启动你电脑上的 Claude Code、Codex 等，并查看它们以前的对话。具体用哪个，还要在下面单独打开。',
+  browser:'打开“控制浏览器”？\n\n助手会使用一个单独的浏览器窗口。你在那个窗口登录过的网站，它都能以你的身份操作。',
+  desktop:'打开“控制桌面”？\n\n助手将能看到你的屏幕，并用鼠标键盘操作其他程序。屏幕内容会发给对应的 AI 服务。',
+  plugins:'打开“外部插件”？\n\n只有被授权的助手才能使用已启用的插件工具。插件可能读写文件或访问网络，请先核对来源。'};
+let S,shown={},hide,tab='home';
+try{tab=TABS[location.hash.slice(1)]?location.hash.slice(1):'home';}catch{}
+function el(t,props={},...kids){const n=Object.assign(document.createElement(t),props);n.append(...kids.flat().filter(k=>k!=null&&k!==false));return n;}
+function toast(m){$('toast').textContent=m;$('toast').hidden=false;clearTimeout(hide);hide=setTimeout(()=>{$('toast').hidden=true;},Math.min(12000,3000+m.length*60));}
+async function api(name,body){
+  const r=await fetch('/api/'+name,{method:body?'POST':'GET',headers:{'x-toolone':KEY},body:body&&JSON.stringify(body)});
+  const j=await r.json();if(r.status===401){if(inbox)throw new Error('请求已失效。');if(headless)KEY='';location.reload();}if(!r.ok)throw new Error(j.error);return j;
+}
+async function act(name,body,btn){
+  if(btn)btn.disabled=true;
+  try{const r=await api(name,body);if(r.message)toast(r.message);draw(r.state);return r;}
+  catch(e){toast(e instanceof TypeError?TOOL_ERR:e.message);return null;}
+  finally{if(btn)btn.disabled=false;}
+}
+const button=(text,fn,cls='')=>{const b=el('button',{textContent:text,className:cls});b.onclick=()=>fn(b);return b;};
+const ago=t=>{if(!t)return'还没有用过';const s=Math.max(0,(Date.now()-t)/1000);return s<60?'刚刚':s<3600?Math.floor(s/60)+' 分钟前':s<86400?Math.floor(s/3600)+' 小时前':new Date(t).toLocaleDateString();};
+const secs=ms=>(ms/1000).toFixed(ms<10000?1:0)+' 秒';
+// Redraw a list only when its data changed, so buttons do not jump under the pointer.
+function fill(id,data,make,empty=''){const k=JSON.stringify(data)+(data.length?'':empty);if(shown[id]===k)return;const box=$(id);if(box.contains(document.activeElement)&&/^(SELECT|INPUT|TEXTAREA)$/.test(document.activeElement.tagName)&&document.activeElement.type!=='checkbox')return;shown[id]=k;box.replaceChildren(...(data.length?data.map(make):empty?[el('p',{className:'soft',textContent:empty})]:[]));}
+const row=(main,sub,...b)=>el('div',{className:'row'},el('div',{className:'t'},el('div',{className:'cut',textContent:main,title:main}),el('div',{className:'soft cut',textContent:sub,title:sub})),...b);
+let mappingId='';
+function setMappingEditor(rule){
+  mappingId=rule?.id||'';
+  $('mappingStyle').value=rule?.sourceStyle||'posix';
+  $('mappingSource').value=rule?.sourcePrefix||'';
+  $('mappingRoot').value=rule?.targetRootId||$('mappingRoot').options[0]?.value||'';
+  $('mappingSubdir').value=rule?.targetSubdir||'';
+  $('cancelMapping').hidden=!mappingId;
+  $('mappingResult').textContent='';
+}
+function mappingDraft(){
+  return {id:mappingId,sourceStyle:$('mappingStyle').value,sourcePrefix:$('mappingSource').value.trim(),
+    targetRootId:$('mappingRoot').value,targetSubdir:$('mappingSubdir').value.trim()};
+}
+async function copy(t){try{await navigator.clipboard.writeText(t);toast('已复制。');}catch{toast('复制失败，请手动选中复制。');}}
+/** A checkbox that asks first when switching on something with consequences. */
+function toggle(on,title,sub,change,warn){const i=el('input',{type:'checkbox',checked:on});i.onchange=async()=>{const want=i.checked;if(want&&warn&&!confirm(warn)){i.checked=false;return;}shown={};if(!await change(want))i.checked=!want;};return el('label',{className:'sw'},i,el('span',{},title,el('span',{className:'soft',textContent:sub})));}
+function bind(id,action,warnOn,warnOff){$(id).onchange=async e=>{const want=e.target.checked,w=want?warnOn:warnOff;if(w&&!confirm(w)){e.target.checked=!want;return;}await act(action,{on:want});e.target.checked=!!S[id];};}
+
+const modeOptions=(s,now)=>[['inherit','跟随总模式'],...Object.entries(s.modes)].map(([k,v])=>el('option',{value:k,textContent:v,selected:k===now}));
+function addClientFolder(id){chooseFolder(id)}
+const chooser=$('folderDialog');
+let folderRequest=0;
+function chooseFolder(id,onScan){
+  const restricted=id&&!S.allFiles;
+  $('folderTitle').textContent=onScan?'选择插件扫描目录':id?'限定助手的文件范围':headless?'共享服务器文件夹':'共享文件夹';
+  $('folderSave').textContent=onScan?'保存并扫描':id?'限定到此目录':'共享此目录';
+  $('folderPath').placeholder=headless?'服务器上的绝对路径':'输入完整路径后点前往';
+  const browse=async path=>{
+    const n=++folderRequest;
+    $('folderSave').disabled=true;
+    $('folderUp').disabled=true;
+    $('folderItems').replaceChildren();
+    $('folderNote').textContent='正在读取目录…';
+    $('folderPath').value=path||'';
+    try{
+      const {data:d}=await api('folders',{path,id});
+      if(n!==folderRequest||!chooser.open)return;
+      $('folderPath').value=d.current;
+      $('folderUp').disabled=!d.up;
+      $('folderUp').onclick=()=>browse(d.up);
+      $('folderNote').textContent=onScan?'可粘贴绝对路径并点“前往”。扫描当前目录及两层子目录，不会共享文件。':d.more?'只显示前 300 个目录，可输入完整路径。':d.children.length?'选择子目录可进入，确认后才会共享。':'没有可浏览的子目录。';
+      $('folderItems').replaceChildren(...d.children.map(c=>button(c.name,()=>browse(c.path))));
+      $('folderLinks').replaceChildren(...d.shortcuts.map(f=>button(f,()=>browse(f))));
+      $('folderSave').disabled=false;
+      $('folderSave').onclick=async()=>{
+        if($('folderPath').value!==d.current)return browse($('folderPath').value);
+        if(onScan){chooser.close();return onScan(d.current)}
+        $('folderSave').disabled=true;
+        try{
+          const result=await api(id?'clientFolder':'addRoot',{id,path:d.current});
+          draw(result.state);
+          if(n===folderRequest){chooser.close();if(!id)$('typed').value='';}
+        }catch(e){if(n===folderRequest)$('folderNote').textContent=e.message}
+        finally{if(n===folderRequest)$('folderSave').disabled=false}
+      };
+    }catch(e){if(n===folderRequest)$('folderNote').textContent=e.message}
+  };
+  $('folderPath').oninput=()=>{$('folderSave').disabled=true};
+  $('folderGo').onclick=()=>browse($('folderPath').value);
+  $('folderPath').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();browse(e.target.value)}};
+  $('folderLinks').replaceChildren();
+  chooser.showModal();
+  browse(onScan?'':id?(restricted?S.roots.find(r=>r.ok)?.path:''):$('typed').value.trim());
+}
+$('folderCancel').onclick=()=>chooser.close();
+function client(c){
+  const s=S,p=c.perm,limited=!!p.roots;
+  const pick=el('select',{ariaLabel:c.name+' 的权限模式'},modeOptions(s,p.mode));pick.onchange=()=>{pick.blur();shown.conns='';act('client',{id:c.id,mode:pick.value});};
+  const kinds=Object.entries(s.groupInfo).map(([k,[title]])=>{const i=el('input',{type:'checkbox',checked:!limited&&s.groups[k]&&p.groups[k]!==false,disabled:limited||!s.groups[k]});i.onchange=()=>{shown.conns='';act('client',{id:c.id,groups:{...p.groups,[k]:i.checked}});};return el('label',{title:s.groups[k]?'':'总开关没有打开，请到“功能”页打开'},i,title);});
+  return el('div',{className:'client'+(p.paused||c.stale?' off':'')},
+    el('div',{className:'top'},el('span',{className:'dot '+(p.paused?'err':c.live?'on':''),title:c.live?'正在使用':''}),el('span',{className:'name',textContent:c.name}),
+      c.service!==c.name?el('span',{className:'tag',textContent:c.service}):null,p.paused?el('span',{className:'tag',textContent:'已暂停'}):null,c.stale?el('span',{className:'tag',textContent:'地址已变，连不上了'}):null,el('span',{className:'grow'}),
+      button('改名',()=>{const n=prompt('给这个助手起个名字：',c.name);if(n)act('client',{id:c.id,name:n});}),button(p.paused?'恢复':'暂停',b=>act('client',{id:c.id,paused:!p.paused},b)),
+      button('吊销',b=>{if(confirm('吊销“'+c.name+'”？\n\n它的凭证立即作废，正在运行的命令会停止。要再用需重新配对或生成新密钥。'))act('revoke',{id:c.id},b);},'danger')),
+    el('div',{className:'facts'},['最近使用 '+c.when,'调用 '+c.calls+' 次'+(c.errors?'，出错 '+c.errors:''),c.last&&'上次：'+c.last,c.ip&&'来自 '+c.ip,'连接于 '+new Date(c.created*1000).toLocaleDateString(),(c.kind==='direct'?'直连到期 ':c.kind==='key'?'密钥到期 ':'不用的话到期 ')+new Date(c.until*1000).toLocaleDateString(),c.host].filter(Boolean).map(t=>el('span',{textContent:t}))),
+    el('div',{className:'btns'},el('span',{className:'soft',textContent:'权限模式'}),pick,el('span',{className:'soft',textContent:'文件范围'}),
+      limited?el('span',{textContent:'只限 '+(p.roots.join('；')||'（没有文件夹）')}):el('span',{textContent:'跟随总设置'}),button(limited?'再加一个文件夹':'只限某个文件夹',b=>addClientFolder(c.id,b)),limited?button('取消限制',b=>act('client',{id:c.id,roots:null},b)):null),
+    el('div',{className:'checks btns'},kinds),limited?el('p',{className:'soft',textContent:'限定后只能用文件工具，文件夹还必须在总共享范围内。'}):null);
+}
+function drawPending(s){
+  $('asks').hidden=!s.approvals.length;
+  fill('askList',s.approvals,a=>el('div',{className:'row'},el('div',{className:'t'},el('div',{textContent:visible(a.who+' · '+a.shell+' · '+a.cwd)}),el('pre',{textContent:visible(a.command)}),el('div',{className:'soft',textContent:a.reasons.length?'原因：'+a.reasons.join('；'):'谨慎模式：每条命令都要确认'}),
+    el('div',{className:'btns'},button('允许一次',b=>act('answer',{id:a.id,choice:'once'},b),'main'),a.remember&&button('本次启动内都允许此命令',b=>act('answer',{id:a.id,choice:'always'},b)),button('拒绝',b=>act('answer',{id:a.id,choice:'no'},b),'danger')))));
+  $('qs').hidden=!s.questions.length;
+  fill('qList',s.questions,q=>{const i=el('input',{type:'text',placeholder:'回答（可以不填）',maxLength:2000,ariaLabel:'回答'});return el('div',{className:'row'},el('div',{className:'t'},el('div',{className:'soft',textContent:q.who}),el('pre',{textContent:q.message}),el('div',{className:'url'},i),el('div',{className:'btns'},(q.choices.length?q.choices:['好了']).map((c,n)=>button(c,b=>{b.blur();act('reply',{id:q.id,text:[c,i.value.trim()].filter(Boolean).join('：')},b);},n?'':'main')),button('不处理',b=>act('reply',{id:q.id,text:null},b)))));});
+
+}
+function visible(value){return String(value).replace(/[\0-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069\u200b-\u200f\ufeff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))}
+function draw(s){
+  if(inbox){
+    drawPending(s);
+    $('inboxMessage').textContent=s.approvals.length||s.questions.length?'请核对来源和完整内容，确认后再允许。':'暂无待处理请求，可以关闭此标签页。';
+    return;
+  }
+  S=s;const t=s.tunnel;
+  drawOAuth(s);
+  drawAccess(s);
+  const supportsClose=!headless&&typeof s.exitOnClose==='boolean';
+  $('lockServer').hidden=!headless;
+  if(headless)$('typed').placeholder='服务器目录的绝对路径，例如 /srv/project';
+  $('closePref').hidden=!supportsClose;
+  if(supportsClose){
+    if(!$('exitOnClose').disabled)$('exitOnClose').checked=s.exitOnClose;
+    trackWindow();
+  }
+  $('closeHint').textContent=headless?'服务器模式 · 关闭浏览器后继续运行':s.exitOnClose?'5 秒后停止任务并断开公网':'关窗后继续在后台运行';
+  $('live').replaceChildren(el('span',{className:'dot '+(s.paused?'err':'on')}),s.paused?'已暂停，所有调用都会被拒绝':'运行中 · v'+s.version);
+  fill('modes',Object.entries(s.modes).map(([k,v])=>[k,v,k===s.mode]),([k,v,on])=>{const b=button(v,b=>{if(k==='full'&&!confirm(WARN.full))return;act('mode',{mode:k},b);});b.setAttribute('aria-pressed',on);return b;});
+  $('modeHelp').textContent=(s.confirmFiles?HELP[s.mode].replace('改文件自动执行（可撤销）','改文件需确认').replace('改文件和普通命令','普通命令')+' 已启用文件修改逐次确认。':HELP[s.mode])+(headless?' 服务器上的审批、提问和配对码在本面板处理。':s.platform==='darwin'?' macOS 预览版 · 网页请求请在本面板确认，暂不支持桌面控制、PDF、OCR 和开机启动。':'');$('pause').textContent=s.paused?'恢复':'全部暂停';
+  fill('tabs',Object.entries(TABS).map(([k,v])=>[k,v+(k==='clients'&&s.connections.length?' '+s.connections.length:''),k===tab]),([k,v,on])=>{const b=button(v,()=>go(k));b.setAttribute('role','tab');b.setAttribute('aria-selected',on);return b;});
+  drawPending(s);
+  const pairing=s.pairing.length>0;
+  $('pairs').hidden=!pairing&&tab!=='home';
+  $('pairs').classList.toggle('alert',pairing);
+  $('jumpPairs').hidden=!pairing;
+  $('pairTitle').textContent=pairing?'8 位配对码 · 请核对请求来源':'8 位配对码 · 等待授权请求';
+  $('pairHelp').textContent=pairing?'仅填入你刚刚打开的 ToolOne 授权页。配对码 10 分钟内有效，陌生请求请拒绝。':
+    '在 Claude 点 Connect 或在 Gemini 点“下一个”。打开 ToolOne 授权页后，配对码才会显示在这里。快速直连无需配对码。';
+  fill('pairList',s.pairing,p=>el('div',{className:'row'},el('div',{className:'t'},el('div',{textContent:p.service+'（登录后返回 '+p.host+'）'+(p.ip?'，来自 '+p.ip:'')+' · '+new Date(p.until).toLocaleTimeString()+' 到期'}),el('div',{className:'code',textContent:p.code.slice(0,4)+' '+p.code.slice(4)})),button('复制配对码',()=>copy(p.code)),button('拒绝',b=>act('refuse',{id:p.id},b),'danger')));
+  // ----- home
+  const dots={on:'on',starting:'wait',action:'wait',error:'err',off:''},words={on:'公网连接已打开',starting:'正在连接…',action:'需要你操作',error:'连接中断',off:'没有打开，目前只有本机能访问'};
+  const note=[],link=/https:\/\/\S+/.exec(t.note||'');
+  if(t.note)note.push('。',link?t.note.slice(0,link.index):t.note,link?el('a',{href:link[0],textContent:link[0],target:'_blank',rel:'noreferrer'}):null);
+  if(shown.t!==t.status+t.note){shown.t=t.status+t.note;$('tunnelState').replaceChildren(el('span',{className:'dot '+dots[t.status]}),words[t.status],...note.filter(Boolean));}
+  $('online').hidden=t.status!=='on';$('offline').hidden=t.status!=='off';$('closeTunnel').hidden=t.status==='off';$('publicUrl').textContent=t.url+'/mcp';
+  for(const b of document.querySelectorAll('[data-tunnel]'))b.disabled=b.dataset.tunnel!=='custom'&&!t.available[b.dataset.tunnel];
+  $('tunnelHelp').textContent=(t.available.tailscaleNote||'正在检查 Tailscale…')+' 这里的 Funnel 会把 MCP 接口开放到公网。仅用私网无需启用。Cloudflare 临时地址重启后会变。'+(t.available.cloudflare?'':' 没有安装 cloudflared。');
+  if(!shown.pre){shown.pre=1;const saved={ngrok:'ngrokUrl',named:'cfUrl',custom:'custom'}[t.saved];if(saved)$(saved).value=t.customUrl;$('cfName').value=t.name||'';$('origins').value=s.origins.join(' ');}
+  if(document.activeElement!==$('auto'))$('auto').checked=t.auto;$('auto').parentElement.hidden=t.status==='off';
+  $('running').hidden=!s.jobs.length;
+  fill('jobList',s.jobs,j=>el('div',{className:'row'},el('div',{className:'t'},el('div',{className:'cut',textContent:j.who+' · '+j.state+' · '+j.command}),j.tail?el('pre',{textContent:j.tail}):null),button('停止',b=>act('stopJob',{id:j.id},b),'danger')));
+  fill('activity',s.activity.map(a=>({...a,when:ago(a.at)})),entry,'助手的每次调用都会显示在这里。');
+  fill('changes',s.changes.map(c=>({...c,when:ago(Date.parse(c.time))})),c=>row(c.title,c.who+' · '+c.when+(c.undone?' · 已撤销':''),c.undone?null:button('撤销',async b=>{
+    b.disabled=true;try{const r=await api('undo',{id:c.id});toast(r.message);draw(r.state);}catch(e){toast(e.message);if(/force/.test(e.message)&&confirm(e.message.split('\n如果')[0]+'\n\n仍然还原？后来的修改也会留底。'))await act('undo',{id:c.id,force:true});}finally{b.disabled=false;}
+  })),'改过的文件会显示在这里，可以逐次撤销。');
+  // ----- clients
+  $('revokeAll').hidden=!s.connections.length;
+  fill('conns',s.connections.map(c=>({...c,seen:0,when:ago(c.seen*1000),live:Date.now()/1000-c.seen<120,g:s.groups})),client,'还没有助手连接。打开公网连接后，在 Claude 或 Gemini 里添加这台电脑，它就会出现在这里。');
+  fill('attempts',s.attempts.map(a=>({...a,when:ago(a.at)})),a=>row(a.service+' · '+a.result,a.when+(a.ip?' · 来自 '+a.ip:'')+' · 返回 '+a.host),'还没有人请求连接。');
+  if(shown.nm!==s.newMode){shown.nm=s.newMode;$('newMode').replaceChildren(...modeOptions(s,s.newMode));}
+  // ----- access
+  for(const k of ['askRisky','allFiles','unlocked','mask','confirmFiles'])$(k).checked=!!s[k];
+  $('askHelp').textContent={readonly:'现在是只读模式，不能运行命令。',careful:'现在是谨慎模式，每条命令都会问你。',auto:'删除、推送、改系统设置这类命令先请求确认，等你同意才执行。普通命令直接执行。',full:'已关闭，所有命令直接执行。'}[s.mode];
+  $('allState').textContent=s.everything?'已给予全部权限':'一次给予全部权限';$('everything').textContent=s.everything?'收回，恢复默认':'给予全部权限';$('everything').className=s.everything?'main':'danger';
+  $('scope').textContent=s.allFiles?'文件工具可以读写所有本机磁盘。右边的文件夹只决定默认位置。':'文件工具只能读写右边的文件夹。命令从那里启动，但不受文件夹限制。';
+  fill('roots',s.roots,r=>row(r.path,(r.ok?'':'找不到这个文件夹 · ')+(r===s.roots[0]?'默认位置':''),r===s.roots[0]?null:button('设为默认',b=>act('firstRoot',{path:r.path},b)),button('移除',b=>act('removeRoot',{path:r.path},b),'danger')),'还没有共享文件夹。');
+  const targets=(s.mappingRoots||[]).filter(r=>r.ok);
+  if(shown.mappingRoots!==JSON.stringify(targets)){
+    const select=$('mappingRoot'), last=select.value;
+    select.replaceChildren(...targets.map(r=>new Option(r.root,r.id)));
+    if(targets.some(r=>r.id===last))select.value=last;
+    if(!targets.length)select.add(new Option('请先添加共享文件夹',''));
+    shown.mappingRoots=JSON.stringify(targets);
+  }
+  $('saveMapping').disabled=!targets.length;
+  fill('pathMappings',s.mappings||[],r=>row(r.sourcePrefix,r.ok?r.destination:'目标不可用，请重新选择共享文件夹或移除此规则。',
+    button('编辑',()=>setMappingEditor(r)),button('移除',async b=>{if(await act('removePathMapping',{id:r.id},b)&&mappingId===r.id)setMappingEditor();},'danger')),'还没有设置路径映射。');
+  // ----- tools
+  fill('groups',Object.entries(s.groupInfo).map(([k,[a,b]])=>[k,a,b,s.groups[k],k==='desktop'&&s.turn]),([k,a,b,on,turn])=>el('div',{},toggle(on,a,b,v=>act('group',{id:k,on:v}),WARN[k]),turn?el('div',{className:'btns'},el('span',{className:'soft',textContent:'“'+turn+'”正在操作桌面'}),button('释放',x=>act('release',{},x))):null));
+  fill('agents',s.agents,a=>a.file?toggle(a.on,a.title,a.file,v=>act('agent',{id:a.id,on:v})):el('div',{className:'sw soft'},a.title+'：没有安装'));
+  if(tab==='plugins') drawPlugins(s);
+  else $('pcDetail').querySelectorAll('input[type=password]').forEach(n=>n.value='');
+  if(tab==='credentials')drawVault(s);
+  if(tab!=='credentials'&&$('vcState').childElementCount){$('vcState').replaceChildren();$('vcEntries').replaceChildren();vcKey=''}
+  if(headless)$('prefs').textContent=(privatePanel?'通过 Tailscale 私网管理。':'通过 SSH 转发管理。')+'重开浏览器时，在服务器安装目录运行 bash start.sh code 获取管理码。';
+  else fill('prefs',[[s.popup,s.awake,s.autostart]],()=>el('div',{},toggle(s.popup,'有待处理请求时自动打开浏览器','配对、命令审批或提问时，没有打开面板才会新开标签页',v=>act('popup',{on:v})),toggle(s.awake,'公网连接打开时不让电脑睡眠','屏幕仍会正常关闭',v=>act('awake',{on:v})),s.platform==='win32'&&toggle(s.autostart,'开机自动启动','登录 Windows 后在后台运行，没有黑色窗口',v=>act('autostart',{on:v}))));
+  $('restart').hidden=!s.wrapped;$('stdio').textContent=JSON.stringify({mcpServers:{toolone:s.stdio}},null,2);
+  const who=[['','全部助手'],...s.connections.map(c=>[c.id,c.name])];if(shown.lc!==JSON.stringify(who)){shown.lc=JSON.stringify(who);const v=$('logClient').value;$('logClient').replaceChildren(...who.map(([k,n])=>el('option',{value:k,textContent:n})));$('logClient').value=who.some(w=>w[0]===v)?v:'';}
+  document.title=(s.approvals.length||s.pairing.length||s.questions.length?'（待处理）':'')+'ToolOne 控制面板';
+}
+const mark={ok:'on',running:'wait',error:'err'};
+const entry=a=>el('div',{className:'row'},el('span',{className:'dot '+mark[a.status],title:a.status}),el('div',{className:'t'},el('div',{className:'cut',textContent:a.title+(a.target?'  '+a.target:''),title:a.target}),el('div',{className:'soft cut',textContent:a.who+' · '+a.when+(a.ms!=null?' · '+secs(a.ms):'')+(a.error?' · '+a.error:''),title:a.error||''})));
+async function loadLogs(){const r=await act('logs',{client:$('logClient').value,errors:$('logErrors').checked});if(!r)return;
+  fill('logs',r.data.logs.map(a=>({...a,when:new Date(a.at).toLocaleString()})),entry,'没有记录。');
+  fill('metrics',r.data.metrics,m=>el('tr',{},[m.tool,m.calls,m.errors||'',secs(m.avg),secs(m.p95),secs(m.max)].map(v=>el('td',{textContent:v}))));}
+function go(k){tab=k;try{history.replaceState(null,'','#'+k);}catch{}for(const p of document.querySelectorAll('[data-page]'))p.hidden=p.dataset.page!==k;if(S)draw(S);scrollTo(0,0);if(k==='logs')loadLogs();}
+$('pause').onclick=e=>act('pause',{paused:!S.paused},e.target);
+bind('confirmFiles','confirmFiles','','停止逐次确认文件修改？');
+bind('askRisky','askRisky','',WARN.full);$('everything').onclick=e=>{const on=!S.everything;if(!on||confirm(WARN.everything))act('everything',{on},e.target);};
+bind('allFiles','allFiles',WARN.allFiles);bind('unlocked','unlocked',WARN.unlocked);bind('mask','mask','',WARN.unmask);
+$('pick').onclick=()=>chooseFolder();
+$('addTyped').onclick=async e=>{if(await act('addRoot',{path:$('typed').value},e.target))$('typed').value='';};
+$('mappingStyle').onchange=e=>{$('mappingSource').placeholder=e.target.value==='win32'?'盘符:/projects/app':'/mnt/work/app';};
+$('saveMapping').onclick=async e=>{if(await act('savePathMapping',{mapping:mappingDraft()},e.target))setMappingEditor();};
+$('cancelMapping').onclick=()=>setMappingEditor();
+$('tryMapping').onclick=async e=>{
+  const draft=mappingDraft();
+  const r=await act('tryPathMapping',{input:$('mappingExample').value.trim(),...(draft.sourcePrefix&&{mapping:draft})},e.target);
+  $('mappingResult').textContent=r?'命中 '+(r.data.draft?'当前表单中的映射':r.data.id)+' → '+r.data.destination:'试算未通过。';
+};
+for(const b of document.querySelectorAll('[data-tunnel]'))b.onclick=()=>act('tunnel',{kind:b.dataset.tunnel,customUrl:b.dataset.url?$(b.dataset.url).value.trim():'',name:b.dataset.name?$(b.dataset.name).value.trim():'',auto:$('auto').checked},b);
+$('closeTunnel').onclick=e=>act('tunnel',{kind:'none'},e.target);
+$('auto').onchange=e=>act('auto',{auto:e.target.checked});
+$('copyUrl').onclick=()=>copy($('publicUrl').textContent);$('copyStdio').onclick=()=>copy($('stdio').textContent);
+$('revokeAll').onclick=e=>{if(confirm('吊销全部助手？\n\n所有凭证立即作废，每个都要重新连接。'))act('revoke',{id:'all'},e.target);};
+$('newMode').onchange=e=>{const v=e.target.value;e.target.blur();act('newMode',{mode:v});};
+$('jumpPairs').onclick=()=>scrollTo(0,0);
+$('copyPanel').onclick=()=>copy($('panelAddress').textContent);
+
+let directTimer;
+function hideDirect(){
+  clearTimeout(directTimer);
+  const box=$('directOut');
+  box.replaceChildren();
+  box.hidden=true;
+  delete box.dataset.client;
+  delete box.dataset.resource;
+  $('makeDirect').disabled=!$('directRoot').value;
+}
+function directResource(s){
+  return s.tunnel.status==='on'&&s.tunnel.url?s.tunnel.url+'/mcp':s.local;
+}
+function drawAccess(s){
+  const legacy=!s.browserOnly&&!s.panelMode;
+  $('panelAddress').textContent=location.origin+'/';
+  $('directPane').hidden=legacy;
+  if(legacy)return;
+  const resource=directResource(s),box=$('directOut');
+  $('directTarget').textContent=resource===s.local?'仅限本机使用。网页助手需要先打开公网连接。':'公网地址 · '+new URL(resource).host;
+  const select=$('directRoot'), roots=s.roots.filter(r=>r.ok).map(r=>r.path);
+  if(shown.directRoots!==JSON.stringify(roots)){
+    const last=select.value;
+    select.replaceChildren(...roots.map(path=>new Option(path,path)));
+    if(roots.includes(last))select.value=last;
+    if(!roots.length)select.add(new Option('请先在权限页共享文件夹',''));
+    shown.directRoots=JSON.stringify(roots);
+  }
+  if(!box.hidden&&(box.dataset.resource!==resource||!s.connections.some(c=>c.id===box.dataset.client)))hideDirect();
+  if(!$('makeDirect').dataset.busy)$('makeDirect').disabled=!select.value||!box.hidden;
+}
+$('manageDirect').onclick=()=>go('clients');
+$('makeDirect').onclick=async e=>{
+  const b=e.target, resource=directResource(S), root=$('directRoot').value, days=Number($('directDays').value);
+  if(!root||!confirm('生成 '+days+' 天有效的直连链接？持有链接的人无需登录即可读取此文件夹。\n\n'+root+'\n'+new URL(resource).origin+'\n\n仅粘贴到可信客户端，切勿公开链接。'))return;
+  b.dataset.busy='1';
+  const r=await act('createDirect',{name:$('directName').value,days,root,resource},b);
+  delete b.dataset.busy;
+  if(!r)return;
+  $('directName').value='';
+  const box=$('directOut'), {id,url}=r.data;
+  b.disabled=true;
+  box.dataset.client=id;
+  box.dataset.resource=resource;
+  box.hidden=false;
+  const code=el('code',{hidden:true,textContent:url});
+  box.replaceChildren(
+    el('p',{textContent:'已生成 · '+days+' 天有效。粘贴到客户端的服务器网址栏，如有认证选项请选择“无”。'}),
+    el('div',{className:'btns'},button('复制直连链接',()=>copy(url),'main'),
+      button('显示完整链接',btn=>{code.hidden=!code.hidden;btn.textContent=code.hidden?'显示完整链接':'隐藏完整链接';}),
+      button('完成并隐藏',hideDirect)),code,
+    el('p',{className:'soft',textContent:'5 分钟后自动隐藏，之后无法找回。隐藏后链接仍可用，停用请到“已连接”吊销。'}));
+  directTimer=setTimeout(hideDirect,300000);
+};
+window.addEventListener('pagehide',hideDirect);
+
+let secretTimer;
+function hideOAuth(){
+  clearTimeout(secretTimer);
+  $('oauthOut').replaceChildren();
+  $('oauthOut').hidden=true;
+  delete $('oauthOut').dataset.client;
+  $('makeOAuth').disabled=false;
+}
+function drawOAuth(s){
+  const legacy=!Array.isArray(s.oauthClients);
+  $('geminiHelp').hidden=legacy;
+  const oldPanel=!s.browserOnly;
+  $('oldService').hidden=!legacy&&!oldPanel;
+  if(legacy||oldPanel){
+    $('upgrade').hidden=!s.wrapped;
+    const feature=legacy?'Gemini 手动连接':'纯浏览器管理';
+    $('oldHelp').textContent='当前服务 v'+s.version+' 暂不支持'+feature+'。'+(s.wrapped?'保存工作后重启即可加载新版。':'请点击右上角“退出 ToolOne”，然后重新运行启动脚本。');
+  }
+  $('jumpOAuth').hidden=legacy;
+  $('geminiSetup').hidden=legacy;
+  if(legacy)return;
+  const r=s.registration;
+  $('regStatus').textContent=!r?'本次启动后还没收到自动注册请求。请确认公网已打开，服务器网址以 /mcp 结尾。':
+    '最近一次自动注册 · '+new Date(r.at).toLocaleTimeString()+' · HTTP '+r.status+' · '+(r.status===201?'注册成功，等待授权。':r.status===429?'请求过多，稍后重试或手动连接。':'注册未完成，请检查重定向 URI 或手动连接。');
+  if(!$('oauthOut').hidden&&!s.oauthClients.some(c=>c.id===$('oauthOut').dataset.client))hideOAuth();
+  fill('oauthList',s.oauthClients,c=>row('Gemini · '+c.id.slice(-8),c.redirectUri,button('删除客户端',async b=>{
+    if(confirm('删除这个 OAuth 客户端？通过它建立的连接和待配对请求都会失效。'))await act('deleteOAuth',{id:c.id},b);
+  },'danger')));
+}
+$('jumpOAuth').onclick=()=>{go('home');$('geminiSetup').open=true;$('redirectUri').focus();};
+$('makeOAuth').onclick=async e=>{
+  const redirectUri=$('redirectUri').value.trim();
+  if(!redirectUri){$('redirectUri').focus();toast('请先粘贴 Gemini 复制的重定向 URI。');return;}
+  const r=await act('createOAuth',{redirectUri},e.target);
+  if(!r)return;
+  const {id,secret}=r.data;
+  const line=(title,value)=>[el('div',{className:'soft',textContent:title}),el('div',{className:'url'},el('code',{textContent:value}),button('复制',()=>copy(value)))];
+  $('redirectUri').value='';
+  $('makeOAuth').disabled=true;
+  $('oauthOut').dataset.client=id;
+  $('oauthOut').hidden=false;
+  $('oauthOut').replaceChildren(el('p',{textContent:'请分别复制到 Gemini 的同名输入框。密钥只显示这一次，5 分钟后自动隐藏。'}),
+    ...line('客户端 ID',id),...line('客户端密钥',secret),button('已填好，隐藏凭据',hideOAuth));
+  secretTimer=setTimeout(hideOAuth,300000);
+};
+window.addEventListener('pagehide',hideOAuth);
+
+$('makeKey').onclick=async e=>{const r=await act('createKey',{name:$('keyName').value,days:Number($('keyDays').value)},e.target);if(!r)return;$('keyName').value='';
+  const base=S.tunnel.url||S.local.replace(/\/mcp$/,''),k=r.data.key,line=(t,v)=>[el('div',{className:'soft',textContent:t}),el('div',{className:'url'},el('code',{textContent:v}),button('复制',()=>copy(v)))];
+  $('keyOut').hidden=false;$('keyOut').replaceChildren(el('p',{textContent:'密钥只显示这一次，请现在复制。它等于一把钥匙，不要发给别人。'}),...line('密钥（填在 Bearer Token / API Key 处）',k),...line('MCP 地址',base+'/mcp'),...line('只能填一个地址时用这个（已含密钥）',base+'/k/'+k+'/mcp'),...line('OpenAPI 描述地址（Open WebUI、Dify、自定义 GPT）',base+'/openapi.json'),...line('OpenAPI，已含密钥',base+'/k/'+k+'/openapi.json'),button('我已保存，隐藏',()=>{$('keyOut').hidden=true;$('keyOut').replaceChildren();}));};
+/* PLUGIN_CENTER */
+$('saveOrigins').onclick=async e=>{if(await act('origins',{text:$('origins').value},e.target))toast('已保存。');};
+$('restart').onclick=async e=>{if(confirm('重启 ToolOne？\n\n正在运行的命令会停止。'+(S.tunnel.kind==='cloudflare'?'Cloudflare 临时地址会变，连接器要重新添加。':'')))await act('quit',{restart:true},e.target);};
+$('upgrade').onclick=()=>$('restart').click();
+let quitting=false,windowStream,leaving=false;
+async function trackWindow(){
+  if(windowStream||leaving||quitting)return;
+  const controller=windowStream=new AbortController();
+  try{
+    const r=await fetch('/api/window',{headers:{'x-toolone':KEY},signal:controller.signal,cache:'no-store'});
+    if(r.ok)await r.text();
+  }catch{}finally{
+    if(windowStream===controller)windowStream=undefined;
+    if(!leaving&&!quitting)setTimeout(trackWindow,750);
+  }
+}
+window.addEventListener('pagehide',()=>{leaving=true;windowStream?.abort();windowStream=undefined;});
+window.addEventListener('pageshow',e=>{if(e.persisted){leaving=false;if(!headless&&typeof S?.exitOnClose==='boolean')trackWindow();}});
+$('exitOnClose').onchange=async e=>{
+  const box=e.target,want=box.checked;
+  if(want&&!confirm('关闭最后一个面板 5 秒后退出 ToolOne？正在运行的任务会停止，公网连接会断开，临时网址会失效。')){box.checked=false;return;}
+  const r=await act('exitOnClose',{on:want},box);
+  box.checked=r?r.state.exitOnClose:!!S.exitOnClose;
+};
+$('quit').onclick=async e=>{
+  const extra=(S?.jobs?.length?'当前有 '+S.jobs.length+' 个任务正在运行。':'')+(S?.tunnel?.kind==='cloudflare'?'Cloudflare 临时网址将失效。':'');
+  if(!confirm('退出 ToolOne？\n\n将停止本机网页服务、运行中的任务和公网连接。'+extra))return;
+  if(!await act('quit',{},e.target))return;
+  quitting=true;
+  hideOAuth();hideDirect();
+  const msg=el('h2',{role:'status',textContent:'正在退出 ToolOne…'});
+  document.body.replaceChildren(el('main',{},el('section',{},msg)));
+  for(let i=0;i<30;i++){
+    await new Promise(resolve=>setTimeout(resolve,500));
+    try{await fetch('/ping',{cache:'no-store',signal:AbortSignal.timeout(1500)});}
+    catch(err){
+      if(err.name==='TimeoutError')continue;
+      msg.textContent='ToolOne 已退出，可以关闭此窗口。';
+      document.title='ToolOne 已退出';
+      return;
+    }
+  }
+  msg.textContent='未能确认退出，请刷新页面检查运行状态。';
+};
+$('check').onclick=async e=>{e.target.textContent='检查中…';const r=await act('doctor',{},e.target);e.target.textContent='重新检查';if(r)$('doctor').replaceChildren(...r.data.map(d=>el('div',{className:'row'},el('span',{className:'dot '+(d.ok?'on':d.ok===false?'err':''),title:d.ok?'正常':d.ok===false?'有问题':'可选'}),el('div',{className:'t'},el('div',{textContent:d.name}),el('div',{className:'soft',textContent:d.note})))));};
+$('logRefresh').onclick=loadLogs;$('logClient').onchange=loadLogs;$('logErrors').onchange=loadLogs;
+async function tick(){if(quitting)return;try{const s=await api('state');if(quitting)return;draw(s);}catch(e){if(quitting)return;if(inbox){$('asks').hidden=$('qs').hidden=true;$('inboxMessage').textContent='无法连接本机助手，请检查客户端。';return;}$('live').replaceChildren(el('span',{className:'dot err'}),e instanceof TypeError&&e.message.includes('fetch')?TOOL_ERR:'面板加载失败，请刷新或重新启动 ToolOne。');}setTimeout(tick,document.hidden?5000:1500);}
+$('lockServer').onclick=()=>{KEY='';location.reload()};
+if(inbox){
+  document.body.classList.add('inbox');
+  $('inboxStatus').hidden=false;
+  KEY=location.hash.match(/^#approval=([\w-]{32})$/)?.[1]||'';
+  history.replaceState(null,'',location.pathname);
+  document.title='ToolOne · 本机助手确认';
+  if(KEY)tick();else $('inboxMessage').textContent='请从本机助手发起新的请求。';
+}else if(headless){
+  if(privatePanel)$('accessHint').textContent='已通过 Tailscale 私网连接。';
+  $('pcScan').textContent='扫描服务器';
+  $('stdioHelp').textContent='仅用于服务器上独立启动的客户端。需要网页审批或回答提问时，请连接已运行的 HTTP MCP 服务。';
+  WARN.browser='打开服务器上的无界面浏览器？助手将使用独立的浏览器配置，可以操作其中已登录的网站。';
+  $('serverLogin').hidden=false;
+  $('serverKey').focus();
+  $('serverLogin').onsubmit=async e=>{
+    e.preventDefault();
+    if($('unlock').disabled)return;
+    $('unlock').disabled=true;$('unlockError').textContent='';
+    const token=$('serverKey').value.trim();$('serverKey').value='';
+    try{
+      const response=await fetch('/api/state',{cache:'no-store',headers:{'x-toolone':token}});
+      if(!response.ok){$('unlockError').textContent=response.status===403?'请核对访问设备和面板地址。':'管理码无效，请重新获取。';return}
+      const state=await response.json();
+      if(!state.headless)throw new Error();
+      KEY=token;$('serverLogin').hidden=true;
+      go(tab);draw(state);tick();
+    }catch{$('unlockError').textContent=privatePanel?'请检查 Tailscale 和服务器状态。':'请检查 SSH 转发和服务器状态。'}
+    finally{$('unlock').disabled=false}
+  };
+}else{go(tab);tick()}
+</script>
+</body>
+</html>

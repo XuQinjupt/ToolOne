@@ -1,0 +1,47 @@
+name: ToolOne CI
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        node: ['22.12.0', '24']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - run: npm ci --include=optional --ignore-scripts --no-fund
+        working-directory: hub
+      - run: npm test
+        working-directory: hub
+      - run: node scripts/release.mjs
+      - if: runner.os == 'Linux'
+        run: |
+          unzip -q dist/ToolOne-*-portable.zip -d smoke
+          cd smoke/ToolOne-*/
+          test -x start.sh
+          bash start.sh doctor
+          bash start.sh start
+          trap 'bash start.sh stop' EXIT
+          bash start.sh status
+          test "$(stat -c '%a' data/hub/panel-session.json)" = 600
+      - if: runner.os == 'macOS'
+        run: |
+          unzip -q dist/ToolOne-*-portable.zip -d smoke
+          bash smoke/ToolOne-*/start.command --doctor
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Expand-Archive -Path dist/ToolOne-*-portable.zip -DestinationPath smoke
+          $launcher = Get-ChildItem smoke -Filter 启动.cmd -Recurse
+          & $launcher.FullName --doctor
+          exit $LASTEXITCODE

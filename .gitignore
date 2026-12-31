@@ -1,0 +1,17 @@
+data/
+.runtime/
+*.tar.xz
+*.tar.gz
+.toolone-install-*
+hub/node_modules/
+workspace/
+dist/
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
+*.zip
+*.pem
+*.key
+.npmrc
