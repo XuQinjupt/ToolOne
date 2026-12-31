@@ -95,6 +95,17 @@ test('活动日志只截断，历史日志可删除，不清理凭据或自定�
   assert.ok(!fs.existsSync(path.join(data,'activity.jsonl.old')));
   assert.equal(fs.statSync(path.join(data,'other.log')).size,3);
 });
+test('预览后继续写入的活动日志不会被截断',async()=>{
+  const log=path.join(data,'server.log');
+  fs.writeFileSync(log,'before');
+  const row=(await report()).items.find(i=>i.kind==='logs'&&i.name==='server.log');
+  const plan=await preview('logs',row.id);
+  fs.appendFileSync(log,'-after');
+  const result=await purge(plan.token);
+  assert.equal(result.removed,0);
+  assert.deepEqual(result.errors,['server.log']);
+  assert.equal(fs.readFileSync(log,'utf8'),'before-after');
+});
 test('包含链接的项目不会被恢复、清理或递归访问',async()=>{
   put('link-target','kept');
   put('protected/file.txt','abc');

@@ -44,8 +44,8 @@ function names(dir){
   if(!safe(dir,s)||!s.isDirectory())fail('存储目录异常，无法安全访问。');
   return fs.readdirSync(dir).sort();
 }
-function tag(s){
-  return [s.dev,s.ino,s.mode,s.size,s.mtimeMs,s.ctimeMs,s.nlink].join(':');
+function tag(s,device=s.dev){
+  return [device,s.ino,s.mode,s.size,s.mtimeMs,s.ctimeMs,s.nlink].join(':');
 }
 // Yield between small batches so large browser caches do not stall MCP requests.
 // A link, mount or incomplete scan makes the entire item ineligible for mutation.
@@ -119,10 +119,20 @@ async function inspect(kind,file,keep=false){
     }
   }
   if(kind==='backups'&&!top?.isDirectory())item.unsafe=true;
-  const id=sha(JSON.stringify([kind,file,item.hash,rec?.stamp]));
+  // Node 22.12 on Windows can report dev=0 for lstat even on the drive
+  // root. Bind the preview to the actual volume and full file ID via a
+  // read-only handle, then require the same identity before truncation.
+  let identity;
+  if(kind==='logs'&&!name.endsWith('.old')&&!item.unsafe){
+    try{
+      const fd=fs.openSync(file,'r');
+      try{identity=logIdentity(fd,item.tree[0])}finally{fs.closeSync(fd)}
+    }catch{item.unsafe=true}
+  }
+  const id=sha(JSON.stringify([kind,file,item.hash,rec?.stamp,identity]));
   const row={id,kind,name,original,time,estimated,bytes:item.bytes,files:item.files,unsafe:item.unsafe,
     active:kind==='logs'&&!name.endsWith('.old')};
-  return keep?{row,file,tree:item.tree,rec,child}:row;
+  return keep?{row,file,tree:item.tree,rec,child,identity}:row;
 }
 async function entries(kind){
   const out=[];
@@ -181,13 +191,22 @@ function finish(item,reason){
   current.op.storageResolved=reason;
   writeAtomic(current.file,JSON.stringify(current.meta));
 }
+function logIdentity(fd,node){
+  const handle=fs.fstatSync(fd);
+  const device=process.platform==='win32'&&node.s.dev===0?handle.dev:node.s.dev;
+  if(tag(handle)!==tag(node.s,device))stale();
+  const exact=fs.fstatSync(fd,{bigint:true});
+  if(exact.ino!==fs.lstatSync(node.f,{bigint:true}).ino)stale();
+  verify(node);
+  return [exact.dev,exact.ino,exact.mtimeNs,exact.ctimeNs].join(':');
+}
 async function removeItem(item,reason){
   const {tree,row}=item;
   if(row.active){
     verify(tree[0]);
     const fd=fs.openSync(item.file,'r+');
     try{
-      if(tag(fs.fstatSync(fd))!==tree[0].stamp)stale();
+      if(logIdentity(fd,tree[0])!==item.identity)stale();
       fs.ftruncateSync(fd,0);
     }finally{fs.closeSync(fd)}
     return;

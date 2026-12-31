@@ -95,7 +95,12 @@ export function renameRetry(from, to, beforeReplace) {
 
 function base() {
   let now = 0;
-  try { now = fs.statSync(FILE).mtimeMs; } catch {}
+  // Rapid saves can share an mtime on Windows. Track atomic replacements
+  // and in-place edits without rounding timestamps or 64-bit file IDs.
+  try {
+    const s=fs.statSync(FILE,{bigint:true});
+    now=[s.dev,s.ino,s.size,s.mtimeNs,s.ctimeNs].join(':');
+  } catch {}
   if (cache && stamp === now && loadedEpoch===vault.epoch()) return cache;
   let saved = {};
   if (now) {
