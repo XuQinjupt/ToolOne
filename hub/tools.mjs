@@ -109,7 +109,7 @@ async function info({ path: where }) {
   const off = Object.entries(GROUPS).filter(([k]) => !c.groups[k]).map(([, [t]]) => t);
   if (off.length) out.push('\n没有对你开放的功能（需要时请用户在控制面板打开）：' + off.join('、'));
   const recent = files.changes(6);
-  if (recent.length) out.push('\n--- 最近的文件改动 ---\n' + recent.map(r => new Date(r.time).toLocaleString('zh-CN') + '  ' + r.who + '  ' + r.title + (r.undone ? '（已撤销）' : '')).join('\n'));
+  if (recent.length) out.push('\n--- 最近的文件改动 ---\n' + recent.map(r => new Date(r.time).toLocaleString('zh-CN') + '  ' + r.who + '  ' + r.title + (r.undone ? '（已撤销）' : r.storageStatus?'（'+r.storageStatus+'）':'')).join('\n'));
   if (!c.folderOnly && fs.existsSync(NOTES)) out.push('\n--- 备忘录 ---\n' + fileMask(fs.readFileSync(NOTES, 'utf8')).slice(-4000));
   return text(fileMask(out.join('\n')));
 }
@@ -572,7 +572,7 @@ const TOOLS = {
   undo: { title: '撤销改动', hint: { ...EDIT, destructiveHint: true }, write: true, about: '查看最近的文件改动（action: list），或撤销其中一次（action: revert，默认最近一次）。命令造成的改动不在记录里。',
     input: { action: z.enum(['list', 'revert']).default('list'), id: z.string().max(60).default('last'), force: z.boolean().default(false).describe('即使文件后来又被改过也还原') },
     run: async (a, who) => text(fileMask(a.action === 'revert' ? await files.undo(who, a.id, a.force)
-      : files.changes(20).map(c => c.id + '  ' + new Date(c.time).toLocaleString('zh-CN') + '  ' + c.who + '  ' + c.title + (c.undone ? '（已撤销）' : '')).join('\n') || '还没有改动。')) },
+      : files.changes(20).map(c => c.id + '  ' + new Date(c.time).toLocaleString('zh-CN') + '  ' + c.who + '  ' + c.title + (c.undone ? '（已撤销）' : c.storageStatus?'（'+c.storageStatus+'）':'')).join('\n') || '还没有改动。')) },
   run_command: { output: jobOutput, title: '运行命令', group: 'command', hint: RUN, write: true, about: (WIN ? '运行 PowerShell 5.1（不支持 && 和 ||）或 bash（Git Bash）命令，也可选 cmd 或 pwsh（PowerShell 7）' : '运行 Bash 命令（默认），可选 ' + [...unixShells, '已安装的 pwsh'].join('、')) + '，返回输出和退出码。outputMode 可选 combined、separate、both。shell 选 python 或 node 时，command 直接写源代码，不用处理引号。最多等约 45 秒，没结束会返回任务编号，用 process 继续。开发服务器这类长期任务也这样启动。需要持续输入的程序传 interactive: true。有风险的命令会先请用户在电脑上确认。',
     input: { command: z.string().min(1).max(100_000), cwd: p.default('.').describe('工作文件夹'), shell: SHELL.default(DEFAULT_SHELL),
       stdin: z.string().max(1_000_000).optional().describe('传给命令的标准输入，适合长文本'), env: z.record(z.string(), z.string().max(8000)).optional().describe('额外的环境变量'),
@@ -670,7 +670,7 @@ function finish(entry, status) {
 
 function fileReview(name,a){
   if(name==='undo'){
-    if(a.id==='last')a.id=files.changes(200).find(c=>!c.undone)?.id;
+    if(a.id==='last')a.id=files.changes(200).find(c=>!c.undone&&!c.closed)?.id;
     const change=a.id&&files.changes(Infinity).find(c=>c.id===a.id);
     if(!change)throw new UserError('找不到这条记录。');
     return '撤销 '+a.id+' '+change.title+(a.force?'（强制覆盖后续改动）':'');

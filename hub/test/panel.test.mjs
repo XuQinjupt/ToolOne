@@ -41,12 +41,33 @@ before(async () => {
 });
 after(() => { try { ws?.close(); } catch {} browser?.kill(); child?.kill(); return sleep(700); });
 
-test('七个页面都能打开，宽屏和手机宽度都不横向滚动', { skip }, async () => {
+test('八个页面都能打开，宽屏和手机宽度都不横向滚动', { skip }, async () => {
   for (const [w, h] of [[1280, 900], [390, 800]]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
-    for (const t of ['总览', '已连接', '权限', '功能', '插件', '凭据', '记录']) { await click(t, '#tabs'); await sleep(250); assert.equal(await js('return document.documentElement.scrollWidth<=innerWidth'), true, t + w); assert.equal(await js("return document.querySelectorAll('[data-page]:not([hidden])').length"), 1); await shot(t + w); }
+    for (const t of ['总览', '已连接', '权限', '功能', '插件', '凭据', '存储', '记录']) { await click(t, '#tabs'); await sleep(250); assert.equal(await js('return document.documentElement.scrollWidth<=innerWidth'), true, t + w); assert.equal(await js("return document.querySelectorAll('[data-page]:not([hidden])').length"), 1); await shot(t + w); }
   }
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+});
+test('存储页能提醒、取消清空、恢复原位和永久删除选中项',{skip},async()=>{
+  const {manage}=await import('../files.mjs');
+  for(const name of ['storage-a.txt','storage-b.txt'])fs.writeFileSync(path.join(root,name),Buffer.alloc(550000));
+  await manage('test',{operations:['storage-a.txt','storage-b.txt'].map(path=>({path,action:'delete'}))});
+  await click('存储','#tabs');
+  await until("return $('stList').textContent.includes('storage-a.txt')&&!stBusy");
+  await js("$('stLimit').value='1';$('stSave').click()");
+  await until("return !stBusy&&$('stLast').textContent.includes('提醒')");
+  await click('清空回收站','#storagePage');
+  await until("return $('stConfirm').open&&$('stPreview').childElementCount===2");
+  await click('取消','#stConfirm');
+  await click('恢复原位','#stList');
+  await until("return !stBusy&&$('stList').childElementCount===1");
+  assert.equal(['storage-a.txt','storage-b.txt'].filter(name=>fs.existsSync(path.join(root,name))).length,1);
+  await click('永久删除','#stList');
+  await until("return $('stConfirm').open&&$('stPreview').childElementCount===1");
+  await click('确认永久清理','#stConfirm');
+  await until("return !stBusy&&$('stList').textContent.includes('暂无项目')");
+  await click('历史日志','#stTabs');
+  await click('升级备份','#stTabs');
 });
 test('权限页可试算、保存、重新加载和移除路径映射', { skip }, async () => {
   fs.mkdirSync(path.join(root, '映射试验'));
@@ -288,7 +309,7 @@ test('快速直连可取消、复制、隐藏和吊销，独立窗口入口已�
   assert.ok(!Object.hasOwn(saved(),'panelMode'));
 });
 test('兼容升级前的服务，提示重启且允许退出', {skip}, async()=>{
-  assert.ok(await js("const current=S;try{const old={...current,version:'3.1.0'};for(const k of ['platform','dataDir','oauthClients','registration','exitOnClose','browserOnly'])delete old[k]; draw(old);return !$('oldService').hidden&&$('oldHelp').textContent.includes('3.1.0')&&!$('upgrade').hidden&&$('geminiSetup').hidden&&$('tabs').children.length===7&&$('quit').closest('header')!==null;}finally{draw(current)}"));
+  assert.ok(await js("const current=S;try{const old={...current,version:'3.1.0'};for(const k of ['platform','dataDir','oauthClients','registration','exitOnClose','browserOnly'])delete old[k]; draw(old);return !$('oldService').hidden&&$('oldHelp').textContent.includes('3.1.0')&&!$('upgrade').hidden&&$('geminiSetup').hidden&&$('tabs').children.length===8&&$('quit').closest('header')!==null;}finally{draw(current)}"));
   assert.ok(await js("return $('oldService').hidden&&!$('geminiSetup').hidden"));
   yes=false;
   await click('退出 ToolOne','header');

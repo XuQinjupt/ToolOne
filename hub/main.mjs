@@ -21,6 +21,7 @@ import { closeAll } from './terminal.mjs';
 import { closeDesktop } from './desktop.mjs';
 import { closeTabs, quitBrowser } from './browser.mjs';
 import { closePlugins } from './plugins.mjs';
+import {startStorage} from './storage.mjs';
 import {migrateCredentials} from './config.mjs';
 import { doctor, keepAwake } from './health.mjs';
 import * as net from './tunnel.mjs';
@@ -144,6 +145,7 @@ async function web() {
   }
   try{migrateCredentials()}catch{console.error('[toolone] 旧插件凭据未完成迁移，请检查凭据中心。')}
   publishPanelSession(c.panelPort);
+  startStorage();
   if(process.connected && process.env.TOOLONE_LOOP)process.send({port:c.panelPort},()=>process.disconnect());
   if(SERVER) console.log('ToolOne 已启动。\n  SSH 转发参数  -L 127.0.0.1:'+FORWARD_PORT+':127.0.0.1:'+c.panelPort+'\n  本机浏览器  http://127.0.0.1:'+FORWARD_PORT+'/\n  另开 SSH 终端，在安装目录运行 bash start.sh code 获取管理码。');
   else console.log('ToolOne 已启动。\n  控制面板  http://127.0.0.1:' + c.panelPort + '\n  本机地址  ' + local + '/mcp\n请在面板右上角点击“退出 ToolOne”停止服务。关闭浏览器后的行为可在面板顶部设置。');

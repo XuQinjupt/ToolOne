@@ -234,6 +234,12 @@ async function change(who, title, work, request) {
   }));
 }
 
+// Both panel cleanup and normal undo can consume a trash entry. Serialize
+// across HTTP/stdio instances as well as across calls in this process.
+export function trashTransaction(work) {
+  return exclusive(() => withWriters([TRASH], work));
+}
+
 export function changes(limit = 20) {
   let names = [];
   try { names = fs.readdirSync(CHANGES).filter(n => n.endsWith('.json')).sort().reverse(); } catch {}
@@ -242,6 +248,12 @@ export function changes(limit = 20) {
     if (out.length >= limit) break;
     try {
       const meta = JSON.parse(fs.readFileSync(path.join(CHANGES, n), 'utf8'));
+      const remaining=meta.ops.filter(op=>!(op.kind==='move'&&op.storageResolved&&within(op.to,TRASH)));
+      if(remaining.length!==meta.ops.length){
+        meta.storageStatus=remaining.length?'部分项目已处理':'回收站项目已处理';
+        meta.closed=!remaining.length;
+        meta.ops=remaining;
+      }
       if (config().folderOnly) {
         if (!meta.ops?.length) continue;
         for (const op of meta.ops) {
@@ -257,10 +269,11 @@ export function changes(limit = 20) {
 
 export async function undo(who, id, force = false, anywhere = false) {
   const expected = permissionKey();
-  return exclusive(async () => {
+  return trashTransaction(async () => {
     if (!anywhere) writableNow(expected);
-    const meta = id && id !== 'last' ? changes(Infinity).find(c => c.id === id) : changes(200).find(c => !c.undone && !c.undoOf);
+    const meta = id && id !== 'last' ? changes(Infinity).find(c => c.id === id) : changes(200).find(c => !c.undone && !c.closed && !c.undoOf);
     if (!meta) throw new UserError('没有找到可撤销的改动。');
+    if (meta.closed) throw new UserError('回收站项目已处理，无可撤销的操作。');
     if (meta.undone) throw new UserError('这次改动已经撤销过了。');
     const conflicts = [];
     const last = new Map();

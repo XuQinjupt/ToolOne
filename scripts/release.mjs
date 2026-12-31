@@ -11,14 +11,14 @@ const dist = path.join(root, 'dist');
 const runtime = [
   'README.md', '启动.cmd', 'start.command', 'start.sh', 'scripts/server.mjs', 'scripts/launch.mjs', 'scripts/prepare.mjs',
   ...['agents', 'auth', 'batch', 'images', 'image-worker', 'job-output', 'descendants', 'browser', 'config', 'desktop', 'files', 'health', 'jobs',
-    'main', 'office', 'panel', 'paths', 'plugins', 'vault','plugin-oauth', 'plugin-sources', 'plugin-inventory', 'risk', 'search-worker', 'system',
+    'storage', 'main', 'office', 'panel', 'paths', 'plugins', 'vault','plugin-oauth', 'plugin-sources', 'plugin-inventory', 'risk', 'search-worker', 'system',
     'terminal', 'text-plugin', 'clock-plugin', 'tools', 'tunnel'].map(n => 'hub/' + n + '.mjs'),
-  ...['package.json', 'package-lock.json', 'panel.html', 'plugin-center.js', 'plugin-center.css',
+  ...['package.json', 'package-lock.json', 'panel.html', 'plugin-center.js', 'plugin-center.css', 'storage.js',
     'desktop.ps1', 'image.ps1'].map(n => 'hub/' + n)
 ];
 const dev = ['.gitignore', '.gitattributes', '.github/workflows/ci.yml', 'RELEASE.md',
   'scripts/release.mjs', 'scripts/test.mjs', 'hub/test/plugin.mjs', 'hub/test/setup.mjs',
-  ...['headless','vault','plugin-oauth','host-upgrade','plugins','batch-upgrade','image-upgrade','file-upgrade','job-upgrade','path-upgrade','integration-upgrade','browser','clients','desktop','files','jobs','long','more','open','panel','portable','tunnel','web']
+  ...['storage','headless','vault','plugin-oauth','host-upgrade','plugins','batch-upgrade','image-upgrade','file-upgrade','job-upgrade','path-upgrade','integration-upgrade','browser','clients','desktop','files','jobs','long','more','open','panel','portable','tunnel','web']
     .map(n => 'hub/test/' + n + '.test.mjs')];
 
 function input(rel) {

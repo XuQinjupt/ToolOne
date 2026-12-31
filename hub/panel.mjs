@@ -20,6 +20,7 @@ import { addPlugins, addRemote, remotePlugins, pluginState, PRESETS, setPlugin, 
 import { runInventory, scanFolders } from './plugin-inventory.mjs';
 import { pluginLogin, endLogin, finishLogin } from './plugins.mjs';
 import { CALLBACK } from './plugin-oauth.mjs';
+import {storageAction,storageNotice} from './storage.mjs';
 import {vaultSummary} from './config.mjs';
 import {manageVault,manageCredential} from './plugins.mjs';
 import { release, turn } from './desktop.mjs';
@@ -192,10 +193,18 @@ function snapshot(port) {
     oauthClients: manualClients(), registration: registrationStatus(),vault:vaultSummary(),
     connections: connections(['http://127.0.0.1:' + port, net.tunnel.url].filter(Boolean)), activity: activity.slice(0, 60),
     jobs: [...jobs.values()].filter(j => j.status === 'running').map(j => ({ id: j.id, who: j.who, command: j.command.slice(0, 300), state: state(j), tail: j.out.slice(-1200) })),
-    changes: changes(25).map(x => ({ id: x.id, time: x.time, who: x.who, title: x.title, undone: x.undone, undoOf: x.undoOf })) };
+    storageWarning:storageNotice(),
+    changes: changes(25).map(x => ({ id: x.id, time: x.time, who: x.who, title: x.title, undone: x.undone, closed:x.closed, storageStatus:x.storageStatus, undoOf: x.undoOf })) };
 }
 
 const actions = {
+  storage:async params=>{
+    const data=await storageAction(params);
+    if(data.clearedActivity){
+      for(let i=activity.length-1;i>=0;i--)if(activity[i].status!=='running')activity.splice(i,1);
+    }
+    return {data};
+  },
   vault:async (o,_,{origin})=>{
     if(!origin&&o.action!=='lock')throw new UserError('请使用本机面板或 SSH 终端管理密钥。');
     await manageVault(o);
@@ -370,7 +379,7 @@ export function panel(port, mcpPort, stopApp, inboxKey) {
     if (req.method === 'GET' && req.url === '/') {
       const nonce = crypto.randomBytes(16).toString('base64');
       res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'nonce-" + nonce + "'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
-      return send(200, fs.readFileSync(path.join(HUB, 'panel.html'), 'utf8').replace('/* PLUGIN_CENTER */', () => fs.readFileSync(path.join(HUB,'plugin-center.js'),'utf8')).replace('/* PLUGIN_STYLES */', () => fs.readFileSync(path.join(HUB,'plugin-center.css'),'utf8')).replaceAll('__NONCE__', nonce).replace('__KEY__', SERVER||inbox?'':KEY).replace('__INBOX__',inbox?'yes':'no'), 'text/html');
+      return send(200, fs.readFileSync(path.join(HUB, 'panel.html'), 'utf8').replace('/* STORAGE_UI */',()=>fs.readFileSync(path.join(HUB,'storage.js'),'utf8')).replace('/* PLUGIN_CENTER */', () => fs.readFileSync(path.join(HUB,'plugin-center.js'),'utf8')).replace('/* PLUGIN_STYLES */', () => fs.readFileSync(path.join(HUB,'plugin-center.css'),'utf8')).replaceAll('__NONCE__', nonce).replace('__KEY__', SERVER||inbox?'':KEY).replace('__INBOX__',inbox?'yes':'no'), 'text/html');
     }
     if (req.headers['x-toolone'] !== (inbox?inboxKey:KEY)) return send(401, '{"error":"页面已过期，请刷新。"}');
     try {

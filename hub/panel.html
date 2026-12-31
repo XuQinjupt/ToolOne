@@ -116,6 +116,7 @@ body:has(#serverLogin:not([hidden]))>:not(#serverLogin){display:none}
   </div>
 </header>
 <main>
+  <div id="storageWarning" class="pc-banner" hidden role="status"></div>
   <section id="inboxStatus" hidden><h1>ToolOne · 本机助手</h1><p id="inboxMessage" class="soft" role="status">正在获取待处理请求…</p></section>
   <section class="alert" role="status" id="oldService" hidden><h2>后台仍在运行旧版 ToolOne</h2><p id="oldHelp"></p><button class="main" id="upgrade">重启并加载新版</button></section>
   <section class="alert" id="asks" hidden><h2>等你确认的操作</h2><div id="askList"></div></section>
@@ -309,6 +310,35 @@ body:has(#serverLogin:not([hidden]))>:not(#serverLogin){display:none}
     <section id="pcDetail"></section>
     <div class="wide soft pc-foot">扫描和加入插件不会启动程序。检测连接会启动程序或访问服务，请先核对来源。在“已添加”中可移除插件，原程序和文件会保留。</div>
   </div>
+  <div class="page" id="storagePage" data-page="storage" hidden>
+    <section class="wide">
+      <div class="pc-line"><h2 class="grow">存储管理</h2><button id="stRefresh">重新统计</button></div>
+      <div class="soft" id="stStatus" role="status"></div>
+      <div id="stUsage"></div>
+    </section>
+    <section class="wide" id="stPolicy">
+      <h2>回收站设置</h2>
+      <div class="pc-line">
+        <label>保留期限 <select id="stDays"><option value="0">永久保留</option><option value="7">7 天</option><option value="30">30 天</option></select></label>
+        <label>容量提醒 <input id="stLimit" type="number" min="0" max="1048576" step="1" required> MiB</label>
+        <button id="stSave" class="main">保存设置</button>
+      </div>
+      <p class="soft">默认永久保留。选择天数后，服务启动时及运行期间每 5 分钟检查一次，永久删除已到期且记录完整的项目。容量超限只提醒，填 0 关闭提醒。</p>
+      <div class="soft" id="stLast"></div>
+    </section>
+    <section class="wide">
+      <div id="stTabs" class="pc-line pc-seg"></div>
+      <div class="pc-line st-summary"><span id="stCount" class="grow"></span><button class="danger" id="stClear"></button></div>
+      <div class="soft" id="stNote"></div>
+      <div id="stList"></div>
+    </section>
+  </div>
+  <dialog id="stConfirm" aria-labelledby="stPrompt">
+    <h2 id="stPrompt">确认永久清理</h2>
+    <p id="stTotal"></p><div id="stPreview"></div>
+    <p class="danger">清理后无法撤销。请核对文件及备份，确认不再需要。</p>
+    <div class="btns"><button id="stCancel" autofocus>取消</button><button class="danger" id="stPurge">确认永久清理</button></div>
+  </dialog>
   <div class="page" data-page="logs" hidden>
     <section class="wide"><div class="btns"><h2 class="grow">体检</h2><button id="check" class="main">开始检查</button></div><div id="doctor"><p class="soft">检查公网地址、已装的程序和各项功能是否正常。</p></div></section>
     <section class="wide"><h2>各工具用量</h2><div class="scroll"><table><thead><tr><th>工具</th><th>次数</th><th>出错</th><th>平均</th><th>95% 以内</th><th>最慢</th></tr></thead><tbody id="metrics"></tbody></table></div></section>
@@ -331,7 +361,7 @@ const inbox='__INBOX__'==='yes';
 const privatePanel=location.hostname.endsWith('.ts.net');
 const headless=!inbox&&!KEY,$=id=>document.getElementById(id);
 const HELP={readonly:'只读：可以查看和搜索，不能改文件或运行命令。',careful:'谨慎：改文件自动执行（可撤销），每条命令都要你确认。浏览器和桌面只能看，不能操作。',auto:'自动：改文件和普通命令直接执行。删除、推送、改系统设置这类有风险的命令仍会问你，但识别不可能完全，请只处理可信的项目。',full:'完全放行：所有命令都直接执行，包括删除、推送和改系统设置，不再询问。命令造成的损失无法撤销，建议只在你盯着的时候短时间使用。'};
-const TOOL_ERR='连接不上 ToolOne，请重新运行启动脚本。',TABS={home:'总览',clients:'已连接',access:'权限',tools:'功能',plugins:'插件',credentials:'凭据',logs:'记录'};
+const TOOL_ERR='连接不上 ToolOne，请重新运行启动脚本。',TABS={home:'总览',clients:'已连接',access:'权限',tools:'功能',plugins:'插件',credentials:'凭据',storage:'存储',logs:'记录'};
 const WARN={
   full:'命令全部直接执行，不再问你？\n\n包括删除文件、推送代码和修改系统设置，命令造成的损失无法撤销。网页或文件里的恶意文字也可能诱导助手这样做。',
   everything:'给予全部权限？\n\n会同时打开三项：\n1. 所有命令直接执行，不再询问\n2. 读写整台电脑的文件\n3. 读写受保护的位置，包括密码、密钥和浏览器登录资料\n\n读到的内容会发给对应的 AI 服务，发出去收不回来。命令造成的损失无法撤销。',
@@ -385,10 +415,10 @@ const modeOptions=(s,now)=>[['inherit','跟随总模式'],...Object.entries(s.mo
 function addClientFolder(id){chooseFolder(id)}
 const chooser=$('folderDialog');
 let folderRequest=0;
-function chooseFolder(id,onScan){
+function chooseFolder(id,onScan,restore=false){
   const restricted=id&&!S.allFiles;
-  $('folderTitle').textContent=onScan?'选择插件扫描目录':id?'限定助手的文件范围':headless?'共享服务器文件夹':'共享文件夹';
-  $('folderSave').textContent=onScan?'保存并扫描':id?'限定到此目录':'共享此目录';
+  $('folderTitle').textContent=restore?'恢复到其他目录':onScan?'选择插件扫描目录':id?'限定助手的文件范围':headless?'共享服务器文件夹':'共享文件夹';
+  $('folderSave').textContent=restore?'恢复到此目录':onScan?'保存并扫描':id?'限定到此目录':'共享此目录';
   $('folderPath').placeholder=headless?'服务器上的绝对路径':'输入完整路径后点前往';
   const browse=async path=>{
     const n=++folderRequest;
@@ -403,7 +433,7 @@ function chooseFolder(id,onScan){
       $('folderPath').value=d.current;
       $('folderUp').disabled=!d.up;
       $('folderUp').onclick=()=>browse(d.up);
-      $('folderNote').textContent=onScan?'可粘贴绝对路径并点“前往”。扫描当前目录及两层子目录，不会共享文件。':d.more?'只显示前 300 个目录，可输入完整路径。':d.children.length?'选择子目录可进入，确认后才会共享。':'没有可浏览的子目录。';
+      $('folderNote').textContent=restore?'选择已有目录，不会共享此目录或覆盖同名文件。':onScan?'可粘贴绝对路径并点“前往”。扫描当前目录及两层子目录，不会共享文件。':d.more?'只显示前 300 个目录，可输入完整路径。':d.children.length?'选择子目录可进入，确认后才会共享。':'没有可浏览的子目录。';
       $('folderItems').replaceChildren(...d.children.map(c=>button(c.name,()=>browse(c.path))));
       $('folderLinks').replaceChildren(...d.shortcuts.map(f=>button(f,()=>browse(f))));
       $('folderSave').disabled=false;
@@ -495,7 +525,7 @@ function draw(s){
   $('running').hidden=!s.jobs.length;
   fill('jobList',s.jobs,j=>el('div',{className:'row'},el('div',{className:'t'},el('div',{className:'cut',textContent:j.who+' · '+j.state+' · '+j.command}),j.tail?el('pre',{textContent:j.tail}):null),button('停止',b=>act('stopJob',{id:j.id},b),'danger')));
   fill('activity',s.activity.map(a=>({...a,when:ago(a.at)})),entry,'助手的每次调用都会显示在这里。');
-  fill('changes',s.changes.map(c=>({...c,when:ago(Date.parse(c.time))})),c=>row(c.title,c.who+' · '+c.when+(c.undone?' · 已撤销':''),c.undone?null:button('撤销',async b=>{
+  fill('changes',s.changes.map(c=>({...c,when:ago(Date.parse(c.time))})),c=>row(c.title,c.who+' · '+c.when+(c.undone?' · 已撤销':c.storageStatus?' · '+c.storageStatus:''),c.undone||c.closed?null:button('撤销',async b=>{
     b.disabled=true;try{const r=await api('undo',{id:c.id});toast(r.message);draw(r.state);}catch(e){toast(e.message);if(/force/.test(e.message)&&confirm(e.message.split('\n如果')[0]+'\n\n仍然还原？后来的修改也会留底。'))await act('undo',{id:c.id,force:true});}finally{b.disabled=false;}
   })),'改过的文件会显示在这里，可以逐次撤销。');
   // ----- clients
@@ -523,6 +553,7 @@ function draw(s){
   // ----- tools
   fill('groups',Object.entries(s.groupInfo).map(([k,[a,b]])=>[k,a,b,s.groups[k],k==='desktop'&&s.turn]),([k,a,b,on,turn])=>el('div',{},toggle(on,a,b,v=>act('group',{id:k,on:v}),WARN[k]),turn?el('div',{className:'btns'},el('span',{className:'soft',textContent:'“'+turn+'”正在操作桌面'}),button('释放',x=>act('release',{},x))):null));
   fill('agents',s.agents,a=>a.file?toggle(a.on,a.title,a.file,v=>act('agent',{id:a.id,on:v})):el('div',{className:'sw soft'},a.title+'：没有安装'));
+  drawStorageState(s);
   if(tab==='plugins') drawPlugins(s);
   else $('pcDetail').querySelectorAll('input[type=password]').forEach(n=>n.value='');
   if(tab==='credentials')drawVault(s);
@@ -669,6 +700,7 @@ $('makeKey').onclick=async e=>{const r=await act('createKey',{name:$('keyName').
   const base=S.tunnel.url||S.local.replace(/\/mcp$/,''),k=r.data.key,line=(t,v)=>[el('div',{className:'soft',textContent:t}),el('div',{className:'url'},el('code',{textContent:v}),button('复制',()=>copy(v)))];
   $('keyOut').hidden=false;$('keyOut').replaceChildren(el('p',{textContent:'密钥只显示这一次，请现在复制。它等于一把钥匙，不要发给别人。'}),...line('密钥（填在 Bearer Token / API Key 处）',k),...line('MCP 地址',base+'/mcp'),...line('只能填一个地址时用这个（已含密钥）',base+'/k/'+k+'/mcp'),...line('OpenAPI 描述地址（Open WebUI、Dify、自定义 GPT）',base+'/openapi.json'),...line('OpenAPI，已含密钥',base+'/k/'+k+'/openapi.json'),button('我已保存，隐藏',()=>{$('keyOut').hidden=true;$('keyOut').replaceChildren();}));};
 /* PLUGIN_CENTER */
+/* STORAGE_UI */
 $('saveOrigins').onclick=async e=>{if(await act('origins',{text:$('origins').value},e.target))toast('已保存。');};
 $('restart').onclick=async e=>{if(confirm('重启 ToolOne？\n\n正在运行的命令会停止。'+(S.tunnel.kind==='cloudflare'?'Cloudflare 临时地址会变，连接器要重新添加。':'')))await act('quit',{restart:true},e.target);};
 $('upgrade').onclick=()=>$('restart').click();
