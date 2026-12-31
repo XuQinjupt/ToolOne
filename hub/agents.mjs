@@ -1,3 +1,4 @@
+import { ai } from './ai-language.mjs';
 // Hands larger work to other assistants installed on this computer. Each one
 // has to be switched on by the user, because it spends that product's quota.
 import fs from 'node:fs';
@@ -58,33 +59,33 @@ function messages(file, bytes = 3e6) {
     const j = JSON.parse(line), m = j.message ?? (j.payload?.type === 'message' ? j.payload : null);
     if (!m || !['user', 'assistant'].includes(m.role) || j.isMeta) continue;
     const t = typeof m.content === 'string' ? m.content : (m.content || []).filter(c => /text$/.test(c.type)).map(c => c.text).join('\n');
-    if (t.trim() && !/^\s*<(?:system-reminder|environment_context|command-|local-command)/.test(t)) out.push((m.role === 'user' ? '用户：' : '助手：') + t.trim());
+    if (t.trim() && !/^\s*<(?:system-reminder|environment_context|command-|local-command)/.test(t)) out.push((m.role === 'user' ? ai('用户：', 'User: ') : ai('助手：', 'Assistant: ')) + t.trim());
   } catch {}
   return out;
 }
 
 /** Returns a job for `run`, or text for everything else. */
 export function agents(who, { action, agent, prompt, cwd, model, timeout, id, limit }) {
-  if (action === 'list') return installed().map(a => a.id + '  ' + a.title + '  ' + (a.file ? a.on ? '可用' : '已安装，用户还没有在控制面板打开' : '没有安装')).join('\n');
-  if (action === 'skills') return skills().map(s => s.id + '  ' + s.about).join('\n') || '没有找到技能。';
+  if (action === 'list') return installed().map(a => a.id + '  ' + a.title + '  ' + (a.file ? a.on ? ai('可用', 'Available') : ai('已安装，用户还没有在控制面板打开', 'Installed, disabled in the panel') : ai('没有安装', 'Not installed'))).join('\n');
+  if (action === 'skills') return skills().map(s => s.id + '  ' + s.about).join('\n') || ai('没有找到技能。', 'No skills found.');
   if (action === 'skill') {
     const s = skills().find(s => s.id === id || s.id.endsWith('/' + id));
-    if (!s) throw new UserError('没有这个技能，请先用 skills 查看。');
+    if (!s) throw new UserError(ai('没有这个技能，请先用 skills 查看。', 'Unknown skill. Check skills first.'));
     return fs.readFileSync(s.file, 'utf8').slice(0, 40000);
   }
-  if (action === 'sessions') return sessions().slice(0, limit).map(s => s.id + '  ' + new Date(s.at).toLocaleString('zh-CN') + '  ' + (messages(s.file, 400_000).find(m => m.startsWith('用户')) || '').replace(/\s+/g, ' ').slice(0, 90)).join('\n') || '没有找到历史对话。';
+  if (action === 'sessions') return sessions().slice(0, limit).map(s => s.id + '  ' + new Date(s.at).toLocaleString(ai('zh-CN', 'en-US')) + '  ' + (messages(s.file, 400_000).find(m => m.startsWith(ai('用户', 'User'))) || '').replace(/\s+/g, ' ').slice(0, 90)).join('\n') || ai('没有找到历史对话。', 'No past sessions found.');
   if (action === 'session') {
     const s = sessions().find(s => s.id === id);
-    if (!s) throw new UserError('没有这个对话，请先用 sessions 查看。');
-    return messages(s.file).slice(-limit).map(m => m.slice(0, 3000)).join('\n\n') || '（没有可显示的文字）';
+    if (!s) throw new UserError(ai('没有这个对话，请先用 sessions 查看。', 'Unknown session. Check sessions first.'));
+    return messages(s.file).slice(-limit).map(m => m.slice(0, 3000)).join('\n\n') || ai('（没有可显示的文字）', '(no displayable text)');
   }
   const a = Object.hasOwn(AGENTS, agent || '') && AGENTS[agent];
-  if (!a) throw new UserError('需要 agent，可选：' + Object.keys(AGENTS).join('、'));
-  if (config().agents[agent] !== true) throw new UserError(a.title + ' 还没有打开。请用户在控制面板的“功能”里打开。');
+  if (!a) throw new UserError(ai('需要 agent，可选：', 'agent is required. Choose from: ') + Object.keys(AGENTS).join(ai('、', ', ')));
+  if (config().agents[agent] !== true) throw new UserError(a.title + ai(' 还没有打开。请用户在控制面板的“功能”里打开。', ' is disabled. Ask the user to enable it under Features in the panel.'));
   const file = a.find();
-  if (!file) throw new UserError('没有找到 ' + a.title + '。');
-  if (!prompt?.trim()) throw new UserError('需要 prompt。');
-  if (model && !/^[\w.:/@-]{1,80}$/.test(model)) throw new UserError('model 格式无效。');
-  if (!a.stdin && (/\.(?:cmd|bat)$/i.test(file) || prompt.length > 20_000)) throw new UserError(a.title + ' 的这种安装方式或这么长的说明暂不支持，请换一个助手。');
+  if (!file) throw new UserError(ai('没有找到 ', 'Not found: ') + a.title + ai('。', '.'));
+  if (!prompt?.trim()) throw new UserError(ai('需要 prompt。', 'prompt is required.'));
+  if (model && !/^[\w.:/@-]{1,80}$/.test(model)) throw new UserError(ai('model 格式无效。', 'Invalid model name.'));
+  if (!a.stdin && (/\.(?:cmd|bat)$/i.test(file) || prompt.length > 20_000)) throw new UserError(a.title + ai(' 的这种安装方式或这么长的说明暂不支持，请换一个助手。', ' cannot handle this installation type or prompt length. Choose another assistant.'));
   return run(who, { command: prompt, shell: a.title, cwd, timeout, stdin: a.stdin ? prompt : undefined, exec: { file, args: a.args(config().mode === 'full', model, prompt), keepEnv: true } });
 }

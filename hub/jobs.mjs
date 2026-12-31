@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { ai, currentLanguage } from './ai-language.mjs';
 // Commands run as jobs: a call waits briefly and, if the command is still
 // running or waiting for approval, returns a job id to continue with.
 import fs from 'node:fs';
@@ -90,7 +92,7 @@ export function visibleJobs(who, id) {
       }
       if (!terminalStates.has(status)) continue;
       list.push({ id: j.id, status, code: j.code, created: j.created, started: j.started,
-        ended: j.ended || entry.time, command: '历史记录', out: j.out, seen: 0,
+        ended: j.ended || entry.time, command: ai('历史记录', 'History'), out: j.out, seen: 0,
         dropped: j.total - j.out.length, archived: true, persisted: true, saveOutput: !!j.savedOutput,
         descendants: savedEvidence(j.descendants), outputIncomplete: j.outputIncomplete === true,
         ...restoreChannels(j) });
@@ -136,7 +138,7 @@ export function fixedUnixShell(shell) {
 export const unixShells = () => ['sh', 'zsh'].filter(fixedUnixShell);
 export function shellInvocation(shell, command) {
   const file = shell === 'bash' ? BASH : fixedUnixShell(shell);
-  if (!file) throw new UserError('[SHELL_UNAVAILABLE] 找不到所选 Shell，可用选项：' + ['bash', ...unixShells()].join('、') + '。');
+  if (!file) throw new UserError(ai('[SHELL_UNAVAILABLE] 找不到所选 Shell，可用选项：', '[SHELL_UNAVAILABLE] Selected shell not found. Available: ') + ['bash', ...unixShells()].join(ai('、', ', ')) + ai('。', '.'));
   return { file, args: shell === 'zsh' ? ['-f', '-c', command] : ['-c', command] };
 }
 export function shellEnv(env) {
@@ -168,7 +170,7 @@ function withEnv(base, extra = {}) {
   return { ...base, ...extra };
 }
 
-// The UI belongs to the transport. Never launch a native dialog in a job.
+// The browser panel handles pending approvals and questions.
 let notify = () => {};
 export function onAttention(handler) { notify = handler; }
 
@@ -189,18 +191,18 @@ function ask(job, reasons) {
 // A file operation does not become a background command. Never apply an
 // approval after its originating request has been cancelled or timed out.
 export function confirmFiles(who,summary,until,signal){
-  if(SERVER&&process.argv.includes('--stdio'))throw new UserError('文件操作需要审批。请使用可在面板确认的 HTTP 连接。');
+  if(SERVER&&process.argv.includes('--stdio'))throw new UserError(ai('文件操作需要审批。请使用可在面板确认的 HTTP 连接。', 'File changes require approval. Connect via HTTP for panel approval.'));
   const ms=Math.min(45000,until-Date.now()-500);
-  if(ms<1||signal?.aborted||approvals.size>=40)throw new UserError('当前无法等待文件审批，未操作。');
+  if(ms<1||signal?.aborted||approvals.size>=40)throw new UserError(ai('当前无法等待文件审批，未操作。', 'Cannot wait for file approval right now. No action taken.'));
   return new Promise((resolve,reject)=>{
     const id=crypto.randomUUID();
     const cancel=()=>finish('cancel');
-    const finish=answer=>{
+    const finish=AsyncLocalStorage.bind(answer=>{
       if(!approvals.delete(id))return;
       clearTimeout(timer);signal?.removeEventListener('abort',cancel);
       if(answer==='once'&&!signal?.aborted&&Date.now()<until)resolve();
-      else reject(new UserError('文件操作未获本次批准，未执行。'));
-    };
+      else reject(new UserError(ai('文件操作未获本次批准，未执行。', 'File operation was not approved. Nothing executed.')));
+    });
     const timer=setTimeout(()=>finish('timeout'),ms);
     approvals.set(id,{id,remember:false,who,shell:'文件修改',cwd:'仅本次',command:summary,
       reasons:['请核对操作及路径。'+Math.ceil(ms/1000)+' 秒内未确认将取消。'],time:Date.now(),finish});
@@ -266,7 +268,7 @@ function start(job) {
       file = path.join(SYS, 'cmd.exe');
     }
   }
-  else throw new UserError('[SHELL_UNSUPPORTED] 不支持所选 Shell。');
+  else throw new UserError(ai('[SHELL_UNSUPPORTED] 不支持所选 Shell。', '[SHELL_UNSUPPORTED] Unsupported shell.'));
   job.status = 'running';
   job.started = Date.now();
   if (job.persisted) snapshot(job);
@@ -308,7 +310,7 @@ function start(job) {
     settle(job, job.timedOut ? 'timeout' : job.stopped ? 'stopped' : 'done', code);
   };
   child.once('error', e => void end(-1, ['sh', 'zsh'].includes(job.shell) && e.code === 'ENOENT'
-    ? '[SHELL_UNAVAILABLE] 选定的 Shell 已不可用。' : '无法启动：' + e.message, true));
+    ? ai('[SHELL_UNAVAILABLE] 选定的 Shell 已不可用。', '[SHELL_UNAVAILABLE] Selected shell is no longer available.') : ai('无法启动：', 'Failed to start: ') + e.message, true));
   child.once('close', code => void end(code));
   // A background grandchild can hold the pipes open after the shell exits.
   child.once('exit', code => {
@@ -344,23 +346,23 @@ export function settle(job, status, code) {
  * `free` skips approval for things that only ask the user something.
  */
 export function run(who, { command, cwd = '.', cwdResolved = false, shell = DEFAULT_SHELL, timeout = 600, interactive = false, stdin, env, args=[], esm, exec, launch, free, plugin, saveOutput = false }) {
-  if (!command.trim() || command.includes('\0')) throw new UserError('命令为空或含有无效字符。');
-  if (!WIN && ['powershell', 'cmd'].includes(shell)) throw new UserError('请改用 bash。');
-  if (shell === 'bash' && !BASH) throw new UserError(WIN ? '没有找到 Git Bash，请改用 powershell。':'没有找到 Bash，请安装 Bash 或选择可用的 sh。');
+  if (!command.trim() || command.includes('\0')) throw new UserError(ai('命令为空或含有无效字符。', 'Command is empty or contains invalid characters.'));
+  if (!WIN && ['powershell', 'cmd'].includes(shell)) throw new UserError(ai('请改用 bash。', 'Use bash instead.'));
+  if (shell === 'bash' && !BASH) throw new UserError(WIN ? ai('没有找到 Git Bash，请改用 powershell。', 'Git Bash not found. Use powershell.'):ai('没有找到 Bash，请安装 Bash 或选择可用的 sh。', 'Bash not found. Install Bash or select an available sh.'));
   if (!exec && !launch && !['powershell', 'cmd', 'pwsh', 'bash', 'sh', 'zsh', 'python', 'node'].includes(shell))
-    throw new UserError('[SHELL_UNSUPPORTED] 不支持所选 Shell。');
+    throw new UserError(ai('[SHELL_UNSUPPORTED] 不支持所选 Shell。', '[SHELL_UNSUPPORTED] Unsupported shell.'));
   if (shell === 'sh' || shell === 'zsh') shellInvocation(shell, '');
-  if (shell === 'pwsh' && !which('pwsh')) throw new UserError('没有安装 PowerShell 7。');
-  if (shell === 'cmd' && /[\r\n]/.test(command)) throw new UserError('cmd 一次只能运行一行，可以用 & 连接。');
-  if (shell === 'python' && !python()) throw new UserError('没有安装 Python。可以改用 shell: "node"。');
-  if(args.length&&!['python','node'].includes(shell)||esm!==undefined&&shell!=='node')throw new UserError('args 只支持 Python 和 Node，esm 只支持 Node。');
-  if(args.some(v=>typeof v!=='string'||v.includes('\0'))||JSON.stringify(args).length>20000)throw new UserError('脚本参数无效或过长。');
-  if (interactive && stdin !== undefined) throw new UserError('interactive 和 stdin 不能同时用。');
-  for (const [k, v] of Object.entries(env || {})) if (!/^[A-Za-z_][\w().-]*$/.test(k) || v.includes('\0')) throw new UserError('环境变量无效：' + k);
+  if (shell === 'pwsh' && !which('pwsh')) throw new UserError(ai('没有安装 PowerShell 7。', 'PowerShell 7 is not installed.'));
+  if (shell === 'cmd' && /[\r\n]/.test(command)) throw new UserError(ai('cmd 一次只能运行一行，可以用 & 连接。', 'cmd accepts one line at a time. Use & to chain commands.'));
+  if (shell === 'python' && !python()) throw new UserError(ai('没有安装 Python。可以改用 shell: "node"。', 'Python is not installed. Try shell: "node".'));
+  if(args.length&&!['python','node'].includes(shell)||esm!==undefined&&shell!=='node')throw new UserError(ai('args 只支持 Python 和 Node，esm 只支持 Node。', 'Only Python and Node support args. Only Node supports esm.'));
+  if(args.some(v=>typeof v!=='string'||v.includes('\0'))||JSON.stringify(args).length>20000)throw new UserError(ai('脚本参数无效或过长。', 'Invalid or oversized script arguments.'));
+  if (interactive && stdin !== undefined) throw new UserError(ai('interactive 和 stdin 不能同时用。', 'interactive and stdin are mutually exclusive.'));
+  for (const [k, v] of Object.entries(env || {})) if (!/^[A-Za-z_][\w().-]*$/.test(k) || v.includes('\0')) throw new UserError(ai('环境变量无效：', 'Invalid environment variable: ') + k);
   const resolveCwd = () => cwdResolved ? resolveLocal(cwd) : resolve(cwd);
   const dir = resolveCwd();
-  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new UserError('工作目录不存在：' + label(dir));
-  if ([...jobs.values()].filter(j => !j.ended).length >= 12) throw new UserError('同时运行的命令太多，请先用 process 结束一些。');
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new UserError(ai('工作目录不存在：', 'Working directory does not exist: ') + label(dir));
+  if ([...jobs.values()].filter(j => !j.ended).length >= 12) throw new UserError(ai('同时运行的命令太多，请先用 process 结束一些。', 'Too many running commands. End some with process first.'));
   // People approve, and the risk rules check, everything that will be used.
   const extra = (args.length?'\n\n--- 脚本参数 ---\n'+JSON.stringify(args):'')+(esm===undefined?'':'\nNode 模块模式：'+(esm?'ESM':'CommonJS'))+(env && Object.keys(env).length ? '\n\n--- 环境变量 ---\n' + Object.entries(env).map(([k, v]) => k + '=' + v).join('\n') : '') + (stdin ? '\n\n--- 输入内容 ---\n' + stdin : '');
   const owner = scope.getStore()?.grant || '';
@@ -371,12 +373,12 @@ export function run(who, { command, cwd = '.', cwdResolved = false, shell = DEFA
   job.done = new Promise(r => { job.finish = r; });
   jobs.set(job.id, job);
   const { mode } = config(), why = risks(job.shown), key = JSON.stringify([owner, shell, dir, command, env || {}, stdin ?? '',args,esm]);
-  if (mode === 'readonly' && !free) { jobs.delete(job.id); throw new UserError('当前是只读模式，不能运行命令。'); }
+  if (mode === 'readonly' && !free) { jobs.delete(job.id); throw new UserError(ai('当前是只读模式，不能运行命令。', 'Commands cannot run in read-only mode.')); }
   if (plugin?.ask) why.unshift('插件要求每次确认');
   if (!free && (plugin?.ask || mode === 'careful' || (why.length && mode !== 'full')) && (plugin || mode === 'careful' || !allowed.has(key))) {
     if (SERVER && process.argv.includes('--stdio')) {
       jobs.delete(job.id);
-      throw new UserError('此操作需要审批。无界面环境请连接正在运行的 ToolOne HTTP MCP 服务，在网页面板确认。');
+      throw new UserError(ai('此操作需要审批。无界面环境请连接正在运行的 ToolOne HTTP MCP 服务，在网页面板确认。', 'Approval required. On headless hosts, connect to the running ToolOne HTTP MCP service and approve in the web panel.'));
     }
     ask(job, why).then(a => {
       if (job.status !== 'waiting') return;
@@ -384,7 +386,7 @@ export function run(who, { command, cwd = '.', cwdResolved = false, shell = DEFA
       const now = config();
       const group = shell === 'git' ? 'git' : exec ? 'agents' : launch && !shell.startsWith('终端 ') ? 'plugins' : 'command';
       if ((a === 'once' || a === 'always') && !now.paused && !now.held && now.mode !== 'readonly' && now.groups[group]) try {
-        if (resolveCwd() !== dir || resolveLocal(dir) !== dir) throw new UserError('确认后工作目录已变化。');
+        if (resolveCwd() !== dir || resolveLocal(dir) !== dir) throw new UserError(ai('确认后工作目录已变化。', 'Working directory changed after confirmation.'));
         if (plugin && !plugin.valid()) { settle(job,'denied'); return; }
         if (!plugin && a === 'always' && now.mode === 'auto') allowed.add(key);
         start(job);
@@ -479,12 +481,13 @@ export function stopAll() {
 }
 export function find(id) {
   const j = jobs.get(id);
-  if (!j) throw new UserError('没有这个任务：' + id + '。可以用 process 的 list 查看。');
+  if (!j) throw new UserError(ai('没有这个任务：', 'Unknown job: ') + id + ai('。可以用 process 的 list 查看。', '. Use process with action list to view jobs.'));
   return j;
 }
 
 const STATE = { interrupted: '原服务已退出，执行结果未知，请核对后再操作', waiting: '等待用户在电脑上确认', running: '运行中', done: '已结束', denied: '用户拒绝了这条命令，没有执行', expired: '等待确认超时，没有执行', stopped: '已停止', timeout: '超时，已终止' };
-export const state = j => STATE[j.status] + (j.status === 'done' ? '，退出码 ' + j.code : '');
+const EN_STATE = { interrupted: 'Previous server exited. Outcome unknown. Verify before continuing', waiting: 'Waiting for user approval on the computer', running: 'Running', done: 'Finished', denied: 'User denied the command. Nothing executed', expired: 'Approval timed out. Nothing executed', stopped: 'Stopped', timeout: 'Timed out and terminated' };
+export const state = j => ai(STATE[j.status], EN_STATE[j.status]) + (j.status === 'done' ? ai('，退出码 ', ', exit code ') + j.code : '');
 
 // from / nextOffset count UTF-16 units in the original stream, including
 // whitespace. A summary's tail is a preview, not part of its contiguous prefix.
@@ -499,15 +502,15 @@ export function page(job, from, { outputMode = 'combined', offsets, limit = 2400
   let body = output;
   if (summary) {
     const tail = safeStart(source, source.length - 16000);
-    body += '\n… 省略 ' + (tail - (nextOffset - job.dropped)) + ' 字符，继续读请传 from: ' + nextOffset + ' …\n' + source.slice(tail);
-  } else if (more) body += '\n… 未完，继续读请传 from: ' + nextOffset;
-  if (skipped) body = '（跳过 ' + skipped + ' 个位置，可用内容从 ' + offset + ' 开始）\n' + body;
-  if (job.archived && !job.saveOutput) body = '（历史记录只保存状态，未保存输出）';
-  const secs = job.started ? '，' + (((job.ended || Date.now()) - job.started) / 1000).toFixed(1) + ' 秒' : '';
-  const next = job.status === 'waiting' ? '\n请告诉用户去电脑上确认，然后用 process（action: "read", job: "' + job.id + '"）等待结果。不要重复提交。'
-    : job.status === 'running' ? '\n用 process（action: "read", job: "' + job.id + '"）继续等待。' : '';
+    body += ai('\n… 省略 ', '\n… omitted ') + (tail - (nextOffset - job.dropped)) + ai(' 字符，继续读请传 from: ', ' characters. Continue with from: ') + nextOffset + ' …\n' + source.slice(tail);
+  } else if (more) body += ai('\n… 未完，继续读请传 from: ', '\n… More available. Continue with from: ') + nextOffset;
+  if (skipped) body = ai('（跳过 ', '(Skipped ') + skipped + ai(' 个位置，可用内容从 ', ' positions. Available output starts at ') + offset + ai(' 开始）\n', ')\n') + body;
+  if (job.archived && !job.saveOutput) body = ai('（历史记录只保存状态，未保存输出）', '(Only status was saved in history. No output available.)');
+  const secs = job.started ? ai('，', ', ') + (((job.ended || Date.now()) - job.started) / 1000).toFixed(1) + ai(' 秒', ' s') : '';
+  const next = job.status === 'waiting' ? ai('\n请告诉用户去电脑上确认，然后用 process（action: "read", job: "', '\nAsk the user to approve on their computer, then wait with process (action: "read", job: "') + job.id + ai('"）等待结果。不要重复提交。', '"). Do not resubmit.')
+    : job.status === 'running' ? ai('\n用 process（action: "read", job: "', '\nContinue waiting with process (action: "read", job: "') + job.id + ai('"）继续等待。', '").') : '';
   const warnings = jobWarnings(job);
-  const message = '[' + job.id + '] ' + state(job) + secs + next + '\n' + (body.trimEnd() || (job.status === 'done' ? '（没有输出）' : '')) +
+  const message = '[' + job.id + '] ' + state(job) + secs + next + '\n' + (body.trimEnd() || (job.status === 'done' ? ai('（没有输出）', '(no output)') : '')) +
     warnings.map(warning => '\n⚠ ' + warning).join('');
   return { message, cursor, streams };
 }
@@ -516,34 +519,35 @@ export const report = (job, from) => page(job, from).message;
 
 export function jobWarnings(job) {
   const status = job.descendants?.status;
-  const when = job.archived ? '（历史快照）' : '';
+  const when = job.archived ? ai('（历史快照）', '(historical snapshot) ') : '';
   const notes = [];
-  if (status === 'detected') notes.push(when + '主命令已退出，观察到关联进程仍运行。ToolOne 不再管理这些进程。');
-  if (status === 'suspected') notes.push(when + '主命令退出后输出管道仍未关闭，可能有后台工作。');
-  if (status === 'unknown' && job.started && job.ended) notes.push(when + '无法判断是否有残留进程。');
-  if (job.outputIncomplete) notes.push(when + '输出未完全排尽，已保存当前可见部分。');
+  if (status === 'detected') notes.push(when + ai('主命令已退出，观察到关联进程仍运行。ToolOne 不再管理这些进程。', 'The main command exited. Related processes are still running outside ToolOne control.'));
+  if (status === 'suspected') notes.push(when + ai('主命令退出后输出管道仍未关闭，可能有后台工作。', 'Output pipes remained open after exit. Background work may still be running.'));
+  if (status === 'unknown' && job.started && job.ended) notes.push(when + ai('无法判断是否有残留进程。', 'Unable to determine whether any processes remain.'));
+  if (job.outputIncomplete) notes.push(when + ai('输出未完全排尽，已保存当前可见部分。', 'Output did not drain completely. Only available output was saved.'));
   return notes;
 }
 
 /** Ask the user something. The browser shows the request until the user replies. */
 export function question(who, { message, choices = [] }) {
-  if (SERVER && process.argv.includes('--stdio')) throw new UserError('无界面环境请连接正在运行的 ToolOne HTTP MCP 服务，在网页面板回答。');
+  if (SERVER && process.argv.includes('--stdio')) throw new UserError(ai('无界面环境请连接正在运行的 ToolOne HTTP MCP 服务，在网页面板回答。', 'On headless hosts, connect to the running ToolOne HTTP MCP service and answer in the web panel.'));
   const owner = scope.getStore()?.grant || '';
-  if ([...questions.values()].some(q => q.owner === owner)) throw new UserError('上一个问题还没有得到回答，请先等待。');
-  return run(who, { command: message, shell: '提问', timeout: 1800, free: true, launch: job => {
+  if ([...questions.values()].some(q => q.owner === owner)) throw new UserError(ai('上一个问题还没有得到回答，请先等待。', 'Wait for the previous question to be answered first.'));
+  return run(who, { command: message, shell: ai('提问', 'Question'), timeout: 1800, free: true, launch: job => {
     const id = crypto.randomUUID();
-    const finish = reply => {
+    const finish = AsyncLocalStorage.bind(reply => {
       if (!questions.delete(id)) return;
-      push(job, reply === null ? '用户关闭了窗口，没有回答。' : '用户回答：' + reply);
+      push(job, reply === null ? ai('用户选择了“不处理”。', 'The user declined to answer.') : ai('用户回答：', 'User replied: ') + reply);
       settle(job, 'done', reply === null ? 1 : 0);
-    };
+    });
     job.cancel = () => { questions.delete(id); };
-    questions.set(id, { id, owner, who, message, choices, time: Date.now(), finish });
+    if (!choices.length && currentLanguage() === 'en') choices = ['Done'];
+    questions.set(id, { id, owner, who, message, choices, defaultAnswer: ai('好了', 'Done'), time: Date.now(), finish });
     notify();
   } });
 }
 export function reply(id, text) {
   const q = questions.get(id);
   if (!q) throw new UserError('这个问题已经结束。');
-  q.finish(text === null ? null : String(text).slice(0, 4000) || '好了');
+  q.finish(text === null ? null : String(text).slice(0, 4000) || q.defaultAnswer);
 }

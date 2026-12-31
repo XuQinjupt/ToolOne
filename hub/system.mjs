@@ -1,3 +1,4 @@
+import { ai } from './ai-language.mjs';
 // Read-only facts about the computer, and outlines of source files.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,14 +15,14 @@ export function ps(script, env = {}, timeout = 25_000) {
   const code = "$ProgressPreference='SilentlyContinue';$ErrorActionPreference='SilentlyContinue';[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false;" + script;
   return new Promise((done, fail) => execFile(PS, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(code, 'utf16le').toString('base64')],
     { windowsHide: true, timeout, maxBuffer: 30e6, env: { ...cleanEnv(), ...env } }, (e, out) => {
-      if (e && !out) return fail(new UserError('系统信息读取失败：' + e.message.split('\n')[0].slice(0, 200)));
-      try { const j = JSON.parse(out || '[]'); done(Array.isArray(j) ? j : [j]); } catch { fail(new UserError('系统信息读取失败。')); }
+      if (e && !out) return fail(new UserError(ai('系统信息读取失败：', 'Could not read system information: ') + e.message.split('\n')[0].slice(0, 200)));
+      try { const j = JSON.parse(out || '[]'); done(Array.isArray(j) ? j : [j]); } catch { fail(new UserError(ai('系统信息读取失败。', 'Could not read system information.'))); }
     }));
 }
 const version = (exe, args = ['--version']) => new Promise(done => {
   const cmd = /\.(?:cmd|bat)$/i.test(exe);
   execFile(cmd ? process.env.ComSpec || 'cmd.exe' : exe, cmd ? ['/d', '/s', '/c', '""' + exe + '" ' + args.join(' ') + '"'] : args, { windowsHide: true, timeout: 8000, windowsVerbatimArguments: cmd },
-    (e, out, err) => done((out || err || '').toString().trim().split('\n')[0].slice(0, 80) || (e ? '已安装，读不到版本' : '已安装')));
+    (e, out, err) => done((out || err || '').toString().trim().split('\n')[0].slice(0, 80) || (e ? ai('已安装，读不到版本', 'Installed, version unavailable') : ai('已安装', 'Installed'))));
 });
 export async function disks() {
   const out = [];
@@ -35,7 +36,7 @@ const TOOLS = ['git', 'node', 'npm', 'pnpm', 'yarn', 'bun', 'deno', 'python', 'p
 
 export async function system({ action, path: p, paths, includeSha256, query, limit }) {
   if(paths){
-    if(action!=='file_info')throw new UserError('仅 file_info 支持 paths。');
+    if(action!=='file_info')throw new UserError(ai('仅 file_info 支持 paths。', 'Only file_info accepts paths.'));
     const rows=[];
     let total=0;
     for(const file of paths){
@@ -44,63 +45,63 @@ export async function system({ action, path: p, paths, includeSha256, query, lim
         const size=includeSha256?fs.statSync(abs).size:0;
         const hash=!!includeSha256&&size<300e6&&total+size<300e6;
         if(hash)total+=size;
-        rows.push(await system({action,path:file,includeSha256:hash})+(includeSha256&&!hash?'\n超出本次校验预算，已跳过 SHA-256。':''));
-      }catch{rows.push('第 '+(rows.length+1)+' 项不可读或未授权。')}
+        rows.push(await system({action,path:file,includeSha256:hash})+(includeSha256&&!hash?ai('\n超出本次校验预算，已跳过 SHA-256。', '\nChecksum budget exceeded. SHA-256 skipped.'):''));
+      }catch{rows.push(ai('第 ', 'Item ')+(rows.length+1)+ai(' 项不可读或未授权。', ' is unreadable or unauthorized.'))}
     }
     return rows.join('\n\n');
   }
   const like = s => !query || String(s).toLowerCase().includes(query.toLowerCase());
   if (!WIN && action === 'overview') return [(MAC ? 'macOS' : os.type()) + ' · ' + os.version() + ' · ' + os.arch(),
-    '处理器：' + os.cpus()[0]?.model + ' × ' + os.cpus().length, '内存：共 ' + size(os.totalmem()) + '，可用 ' + size(os.freemem()), '开机时长：' + (os.uptime() / 3600).toFixed(1) + ' 小时'].join('\n');
+    ai('处理器：', 'CPU: ') + os.cpus()[0]?.model + ' × ' + os.cpus().length, ai('内存：共 ', 'Memory: ') + size(os.totalmem()) + ai('，可用 ', ', available ') + size(os.freemem()), ai('开机时长：', 'Uptime: ') + (os.uptime() / 3600).toFixed(1) + ai(' 小时', ' hours')].join('\n');
   if(WIN&&action==='services'){
     const rows=await ps('Get-Service | Select-Object Name,DisplayName,@{n="State";e={[string]$_.Status}} | ConvertTo-Json -Compress');
     return rows.filter(r=>like(r.Name+' '+r.DisplayName+' '+r.State)).slice(0,limit)
-      .map(r=>r.Name+'  '+r.DisplayName+'  '+r.State).join('\n')||'没有匹配的服务。';
+      .map(r=>r.Name+'  '+r.DisplayName+'  '+r.State).join('\n')||ai('没有匹配的服务。', 'No matching services.');
   }
   if (!WIN && ['processes', 'ports', 'tasks','services'].includes(action)) {
     const [exe, args] = { processes: ['ps', ['-axo', 'pid,rss,comm']],
       services:MAC?['/bin/launchctl',['list']]:['systemctl',['--no-pager','--plain','list-units','--type=service','--all']],
       ports: MAC ? ['/usr/sbin/lsof', ['-nP', '-iTCP', '-sTCP:LISTEN']] : which('ss') ? ['ss',['-lntp']] : ['netstat',['-lnt']],
       tasks: MAC ? ['/bin/launchctl', ['list']] : ['systemctl',['--no-pager','--plain','list-timers','--all']] }[action];
-    const output = await new Promise((ok, fail) => execFile(exe, args, { env: cleanEnv(), timeout: 10000, maxBuffer: 8e6 }, (e, out) => e && !out ? fail(new UserError('当前系统无法读取该信息。')) : ok(out)));
+    const output = await new Promise((ok, fail) => execFile(exe, args, { env: cleanEnv(), timeout: 10000, maxBuffer: 8e6 }, (e, out) => e && !out ? fail(new UserError(ai('当前系统无法读取该信息。', 'This information is unavailable on the current system.'))) : ok(out)));
     const [header, ...rows] = output.trim().split('\n');
     return [header, ...rows.filter(like).slice(0, limit)].join('\n');
   }
   if (action === 'overview') {
     const [x = {}] = await ps("$o=Get-CimInstance Win32_OperatingSystem;@{os=$o.Caption;build=$o.BuildNumber;gpu=@(Get-CimInstance Win32_VideoController|% Name);model=(Get-CimInstance Win32_ComputerSystem|%{$_.Manufacturer+' '+$_.Model});battery=(Get-CimInstance Win32_Battery|% EstimatedChargeRemaining)}|ConvertTo-Json -Compress");
-    return [x.os + '（' + x.build + '）', '电脑：' + x.model, '处理器：' + os.cpus()[0]?.model.trim() + ' × ' + os.cpus().length, '显卡：' + [].concat(x.gpu || []).join('；'),
-      '内存：共 ' + size(os.totalmem()) + '，可用 ' + size(os.freemem()), '开机时长：' + (os.uptime() / 3600).toFixed(1) + ' 小时', x.battery != null && '电量：' + x.battery + '%',
-      '磁盘：', ...(await disks()).map(d => '  ' + d.drive + ' 共 ' + size(d.total) + '，可用 ' + size(d.free))].filter(Boolean).join('\n');
+    return [x.os + ai('（', ' (') + x.build + ai('）', ')'), ai('电脑：', 'Computer: ') + x.model, ai('处理器：', 'CPU: ') + os.cpus()[0]?.model.trim() + ' × ' + os.cpus().length, ai('显卡：', 'GPU: ') + [].concat(x.gpu || []).join(ai('；', '; ')),
+      ai('内存：共 ', 'Memory: ') + size(os.totalmem()) + ai('，可用 ', ', available ') + size(os.freemem()), ai('开机时长：', 'Uptime: ') + (os.uptime() / 3600).toFixed(1) + ai(' 小时', ' hours'), x.battery != null && ai('电量：', 'Battery: ') + x.battery + '%',
+      ai('磁盘：', 'Disk: '), ...(await disks()).map(d => '  ' + d.drive + ai(' 共 ', ' total ') + size(d.total) + ai('，可用 ', ', available ') + size(d.free))].filter(Boolean).join('\n');
   }
-  if (action === 'disks') return (await disks()).map(d => d.drive + '  共 ' + size(d.total) + '，可用 ' + size(d.free) + '，已用 ' + Math.round(100 - d.free / d.total * 100) + '%').join('\n');
+  if (action === 'disks') return (await disks()).map(d => d.drive + ai('  共 ', '  total ') + size(d.total) + ai('，可用 ', ', available ') + size(d.free) + ai('，已用 ', ', used ') + Math.round(100 - d.free / d.total * 100) + '%').join('\n');
   if (action === 'tools') return (await Promise.all(TOOLS.map(async t => { const f = t === 'python' ? python() : which(t); return f && t + '  ' + await version(f, t === 'java' ? ['-version'] : t === 'go' || t === 'kubectl' ? ['version'] : undefined) + '  ' + f; }))).filter(Boolean).join('\n');
   if (action === 'processes') {
     const rows = (await ps("$c=@{};Get-CimInstance Win32_Process|%{$c[[int]$_.ProcessId]=$_.CommandLine};Get-Process|%{[pscustomobject]@{id=$_.Id;n=$_.ProcessName;m=$_.WorkingSet64;t=$_.MainWindowTitle;c=[math]::Round($_.CPU,1);l=$c[$_.Id]}}|ConvertTo-Json -Compress")).filter(r => like(r.n + ' ' + r.id + ' ' + r.t + ' ' + r.l));
-    return '共 ' + rows.length + ' 个，按内存排序：\n' + rows.sort((a, b) => b.m - a.m).slice(0, limit).map(r => r.id + '  ' + r.n + '  ' + human(r.m) + (r.c ? '  CPU ' + r.c + ' 秒' : '') + (r.t ? '  “' + r.t + '”' : '') + (query && r.l ? '\n    ' + r.l.slice(0, 300) : '')).join('\n');
+    return ai('共 ', 'Total: ') + rows.length + ai(' 个，按内存排序：\n', ' sorted by memory usage:\n') + rows.sort((a, b) => b.m - a.m).slice(0, limit).map(r => r.id + '  ' + r.n + '  ' + human(r.m) + (r.c ? '  CPU ' + r.c + ai(' 秒', ' s') : '') + (r.t ? '  “' + r.t + '”' : '') + (query && r.l ? '\n    ' + r.l.slice(0, 300) : '')).join('\n');
   }
   if (action === 'ports') {
     const rows = (await ps("$n=@{};Get-Process|%{$n[[int]$_.Id]=$_.ProcessName};Get-NetTCPConnection -State Listen|%{[pscustomobject]@{a=$_.LocalAddress;p=$_.LocalPort;i=$_.OwningProcess;n=$n[[int]$_.OwningProcess]}}|ConvertTo-Json -Compress")).filter(r => !query || String(r.p) === query || like(r.n));
     const by = new Map();
     for (const r of rows) { const k = r.p + '/' + r.i; by.set(k, { ...r, a: [...(by.get(k)?.a ?? []), r.a] }); }
-    return [...by.values()].sort((a, b) => a.p - b.p).slice(0, limit * 3).map(r => r.p + '  ' + r.n + '（进程 ' + r.i + '）  ' + r.a.join(', ')).join('\n') || '没有符合的监听端口。';
+    return [...by.values()].sort((a, b) => a.p - b.p).slice(0, limit * 3).map(r => r.p + '  ' + r.n + ai('（进程 ', ' (process ') + r.i + ai('）  ', ')  ') + r.a.join(', ')).join('\n') || ai('没有符合的监听端口。', 'No matching listening ports.');
   }
   if (action === 'tasks') {
     const rows = (await ps("Get-ScheduledTask|?{$_.TaskPath -notlike '\\Microsoft\\*'}|%{[pscustomobject]@{n=$_.TaskPath+$_.TaskName;s=[string]$_.State;x=(@($_.Actions|%{$_.Execute+' '+$_.Arguments}) -join ' ; ')}}|ConvertTo-Json -Compress")).filter(r => like(r.n + r.x));
-    return rows.slice(0, limit).map(r => r.n + '  ' + r.s + '  ' + (r.x || '').slice(0, 200)).join('\n') || '没有符合的计划任务（不含 Windows 自带的）。';
+    return rows.slice(0, limit).map(r => r.n + '  ' + r.s + '  ' + (r.x || '').slice(0, 200)).join('\n') || ai('没有符合的计划任务（不含 Windows 自带的）。', 'No matching scheduled tasks (excluding Windows defaults).');
   }
   const abs = resolve(p);
   if (action === 'file_info') {
     const s = fs.statSync(abs, { throwIfNoEntry: false });
-    if (!s) throw new UserError('不存在：' + label(abs));
-    const base = [label(abs), '大小 ' + human(s.size) + '（' + s.size + ' 字节）', '修改于 ' + s.mtime.toLocaleString('zh-CN'), '创建于 ' + s.birthtime.toLocaleString('zh-CN')];
+    if (!s) throw new UserError(ai('不存在：', 'Does not exist: ') + label(abs));
+    const base = [label(abs), ai('大小 ', 'Size: ') + human(s.size) + ai('（', ' (') + s.size + ai(' 字节）', ' bytes)'), ai('修改于 ', 'Modified: ') + s.mtime.toLocaleString(ai('zh-CN', 'en-US')), ai('创建于 ', 'Created: ') + s.birthtime.toLocaleString(ai('zh-CN', 'en-US'))];
     if (includeSha256!==false&&s.isFile() && s.size < 300e6) {
       const buf = fs.readFileSync(abs), doc = s.size < 20e6 && decode(buf);
-      base.push('SHA-256 ' + sha(buf), doc ? '文本，编码 ' + doc.enc + '，' + doc.text.split('\n').length + ' 行，' + (/\r\n/.test(doc.text) ? 'CRLF' : 'LF') + ' 换行' : '二进制');
+      base.push('SHA-256 ' + sha(buf), doc ? ai('文本，编码 ', 'Text, encoding ') + doc.enc + ai('，', ', ') + doc.text.split('\n').length + ai(' 行，', ' lines, ') + (/\r\n/.test(doc.text) ? 'CRLF' : 'LF') + ai(' 换行', ' line endings') : ai('二进制', 'Binary'));
     }
     return base.join('\n');
   }
   // folder_size
-  if (!fs.statSync(abs, { throwIfNoEntry: false })?.isDirectory()) throw new UserError('不是文件夹：' + label(abs));
+  if (!fs.statSync(abs, { throwIfNoEntry: false })?.isDirectory()) throw new UserError(ai('不是文件夹：', 'Not a directory: ') + label(abs));
   const until = Date.now() + 25_000, top = [], kids = new Map();
   let files = 0, bytes = 0, partial = false;
   const stack = [[abs, '']];
@@ -121,8 +122,8 @@ export async function system({ action, path: p, paths, includeSha256, query, lim
       } catch {}
     }));
   }
-  return label(abs) + '：' + size(bytes) + '，' + files + ' 个文件' + (partial ? '（时间到，只统计了一部分）' : '') + '\n\n占用最多的项目：\n' + [...kids].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([n, b]) => '  ' + size(b) + '  ' + n).join('\n') +
-    '\n\n最大的文件：\n' + top.map(([f, n]) => '  ' + size(n) + '  ' + (blocked(f) ? '（受保护）' : path.relative(abs, f).replaceAll('\\', '/'))).join('\n');
+  return label(abs) + ai('：', ': ') + size(bytes) + ai('，', ', ') + files + ai(' 个文件', ' files scanned') + (partial ? ai('（时间到，只统计了一部分）', ' (partial count due to timeout)') : '') + ai('\n\n占用最多的项目：\n', '\n\nLargest items:\n') + [...kids].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([n, b]) => '  ' + size(b) + '  ' + n).join('\n') +
+    ai('\n\n最大的文件：\n', '\n\nLargest files:\n') + top.map(([f, n]) => '  ' + size(n) + '  ' + (blocked(f) ? ai('（受保护）', '(protected)') : path.relative(abs, f).replaceAll('\\', '/'))).join('\n');
 }
 
 // ---------- outline ----------
@@ -144,9 +145,9 @@ function lines(abs) {
   const ext = path.extname(abs).toLowerCase(), rows = doc.text.split(/\r\n|\n|\r/), out = [];
   if (ext === '.json') {
     try {
-      const j = JSON.parse(doc.text), show = v => Array.isArray(v) ? '[' + v.length + ' 项]' : v && typeof v === 'object' ? '{' + Object.keys(v).slice(0, 12).map(fileMask).join(', ') + '}' : typeof v;
+      const j = JSON.parse(doc.text), show = v => Array.isArray(v) ? '[' + v.length + ai(' 项]', ' items]') : v && typeof v === 'object' ? '{' + Object.keys(v).slice(0, 12).map(fileMask).join(', ') + '}' : typeof v;
       return { rows: rows.length, out: Object.entries(j).slice(0, 80).map(([k, v]) => fileMask(k) + ': ' + show(v)) };
-    } catch { return { rows: rows.length, out: ['（不是有效的 JSON）'] }; }
+    } catch { return { rows: rows.length, out: [ai('（不是有效的 JSON）', ' (invalid JSON)')] }; }
   }
   const safeRows = fileMask(doc.text).split(/\r\n|\n|\r/);
   let fence = false;
@@ -170,7 +171,7 @@ export function outline({ paths }) {
   const files = [];
   for (const p of paths) {
     const abs = resolve(p), s = fs.statSync(abs, { throwIfNoEntry: false });
-    if (!s) throw new UserError('不存在：' + label(abs));
+    if (!s) throw new UserError(ai('不存在：', 'Does not exist: ') + label(abs));
     if (s.isFile()) files.push(abs);
     else { // A folder means its source files, nearest first.
       const dirs = [abs];
@@ -188,8 +189,8 @@ export function outline({ paths }) {
   const share = Math.max(8, Math.floor(700 / Math.max(1, files.length)));
   return files.slice(0, 40).map(f => {
     const r = lines(resolveLocal(f));
-    return '=== ' + label(f) + (r ? '（' + r.rows + ' 行）\n' + (r.out.slice(0, share).join('\n') || '（没有识别到结构）') + (r.out.length > share ? '\n… 还有 ' + (r.out.length - share) + ' 项' : '') : '（二进制或过大）');
-  }).join('\n\n') || '没有可以列大纲的源代码文件。';
+    return '=== ' + label(f) + (r ? ai('（', ' (') + r.rows + ai(' 行）\n', ' lines)\n') + (r.out.slice(0, share).join('\n') || ai('（没有识别到结构）', '(no structure detected)')) + (r.out.length > share ? ai('\n… 还有 ', '\n… remaining: ') + (r.out.length - share) + ai(' 项', ' items') : '') : ai('（二进制或过大）', ' (binary or too large)'));
+  }).join('\n\n') || ai('没有可以列大纲的源代码文件。', 'No source files to outline.');
 }
 
 // ---------- project checks ----------
@@ -199,10 +200,10 @@ export function guessChecks(dir,kind='auto',platform='web-desktop') {
   if(kind==='cocos'){
     const configs=new Map([['web-desktop','build-web-desktop.json'],['web-mobile','build-web.json'],
       ['wechatgame','build-wechatgame.json'],['bytedance-mini-game','build-bytedance.json']]);
-    if(!configs.has(platform))throw new UserError('不支持该 Cocos 平台。');
+    if(!configs.has(platform))throw new UserError(ai('不支持该 Cocos 平台。', 'Unsupported Cocos platform.'));
     const names=platform==='wechatgame'?['build-wechat.json','build-wechatgame.json']:[configs.get(platform)];
     const file=[...names.map(n=>'tools/'+n),...names].find(has);
-    if(!has('assets')||!has('package.json'))throw new UserError('请选择包含 assets 和 package.json 的 Cocos 项目目录。');
+    if(!has('assets')||!has('package.json'))throw new UserError(ai('请选择包含 assets 和 package.json 的 Cocos 项目目录。', 'Choose a Cocos project directory containing assets and package.json.'));
     if(file)resolveLocal(path.join(dir,file),{boundary:dir,noLink:true});
     const options=(file?'configPath=./'+file+';':'')+'platform='+platform;
     // Fixed platform and config names only. Creator 3.8 reports success as 36.
@@ -216,7 +217,7 @@ export function guessChecks(dir,kind='auto',platform='web-desktop') {
   }
   if(kind==='tsc'||kind==='eslint'){
     const rel='node_modules/.bin/'+kind+(WIN?'.cmd':'');
-    if(!has(rel))throw new UserError('没有找到项目内的 '+kind+'，请核对依赖。不会自动下载。');
+    if(!has(rel))throw new UserError(ai('没有找到项目内的 ', 'Missing local dependency: ')+kind+ai('，请核对依赖。不会自动下载。', '. Check dependencies. Nothing will be downloaded automatically.'));
     return ['./'+rel+(kind==='tsc'?' --noEmit':' .')];
   }
   if (has('package.json')) {

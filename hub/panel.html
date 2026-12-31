@@ -111,8 +111,8 @@ body:has(#serverLogin:not([hidden]))>:not(#serverLogin){display:none}
     <button id="quit" class="danger">退出 ToolOne</button></div>
   <div class="navrow">
     <nav role="tablist" id="tabs"></nav>
-    <label class="soft" id="closePref" hidden><input type="checkbox" id="exitOnClose"> 关闭最后一个面板时退出</label>
-    <span class="soft" id="closeHint">关窗后继续在后台运行</span>
+    <label class="soft" id="closePref" hidden><input type="checkbox" id="exitOnClose"> 关闭最后一个面板标签页时退出</label>
+    <span class="soft" id="closeHint">关闭标签页后继续运行</span>
   </div>
 </header>
 <main>
@@ -248,6 +248,14 @@ body:has(#serverLogin:not([hidden]))>:not(#serverLogin){display:none}
       <section><h2>本机助手</h2><p class="soft">打开后，网页助手可以把大任务交给它们。会消耗那个产品自己的额度。</p><div id="agents"></div></section>
     </div>
     <div class="stack">
+      <section id="languageSettings" hidden>
+        <h2><label for="aiLanguage">AI 消息语言</label></h2>
+        <select id="aiLanguage" aria-describedby="aiLanguageHint">
+          <option value="en" lang="en">English（英语）</option>
+          <option value="zh">简体中文</option>
+        </select>
+        <p class="soft" id="aiLanguageHint">适用于所有助手的工具说明、结果提示和报错。文件内容、命令输出和用户原话保持原样。切换后请刷新连接器或重新连接助手。</p>
+      </section>
       <section><h2>插件管理</h2><p class="soft">查看本机 MCP 配置，按工具和助手分配权限。</p><button id="openPlugins">打开插件管理</button></section>
       <section><h2>启动和提醒</h2>
         <div class="url"><code id="panelAddress"></code><button id="copyPanel">复制面板地址</button></div>
@@ -490,15 +498,24 @@ function draw(s){
   S=s;const t=s.tunnel;
   drawOAuth(s);
   drawAccess(s);
-  const supportsClose=!headless&&typeof s.exitOnClose==='boolean';
+  // The page can be newer than the service until it restarts after an upgrade.
+  const outdated = !['en', 'zh'].includes(s.aiLanguage);
+  $('oldService').hidden = !outdated;
+  $('languageSettings').hidden = outdated;
+  if (outdated) {
+    $('upgrade').hidden = !s.wrapped;
+    $('oldHelp').textContent = '当前服务 v' + s.version + ' 需要重启才能使用新版功能。' +
+      (s.wrapped ? '请先保存工作。' : '请点击右上角“退出 ToolOne”，然后重新运行启动脚本。');
+  } else if (!$('aiLanguage').disabled) $('aiLanguage').value = s.aiLanguage;
+  const supportsClose = !headless && s.trackTabs === true;
   $('lockServer').hidden=!headless;
   if(headless)$('typed').placeholder='服务器目录的绝对路径，例如 /srv/project';
   $('closePref').hidden=!supportsClose;
   if(supportsClose){
     if(!$('exitOnClose').disabled)$('exitOnClose').checked=s.exitOnClose;
-    trackWindow();
+    trackPanelTab();
   }
-  $('closeHint').textContent=headless?'服务器模式 · 关闭浏览器后继续运行':s.exitOnClose?'5 秒后停止任务并断开公网':'关窗后继续在后台运行';
+  $('closeHint').textContent=headless?'服务器模式 · 关闭浏览器后继续运行':s.exitOnClose?'5 秒后停止任务并断开公网':'关闭标签页后继续运行';
   $('live').replaceChildren(el('span',{className:'dot '+(s.paused?'err':'on')}),s.paused?'已暂停，所有调用都会被拒绝':'运行中 · v'+s.version);
   fill('modes',Object.entries(s.modes).map(([k,v])=>[k,v,k===s.mode]),([k,v,on])=>{const b=button(v,b=>{if(k==='full'&&!confirm(WARN.full))return;act('mode',{mode:k},b);});b.setAttribute('aria-pressed',on);return b;});
   $('modeHelp').textContent=(s.confirmFiles?HELP[s.mode].replace('改文件自动执行（可撤销）','改文件需确认').replace('改文件和普通命令','普通命令')+' 已启用文件修改逐次确认。':HELP[s.mode])+(headless?' 服务器上的审批、提问和配对码在本面板处理。':s.platform==='darwin'?' macOS 预览版 · 网页请求请在本面板确认，暂不支持桌面控制、PDF、OCR 和开机启动。':'');$('pause').textContent=s.paused?'恢复':'全部暂停';
@@ -607,10 +624,9 @@ function directResource(s){
   return s.tunnel.status==='on'&&s.tunnel.url?s.tunnel.url+'/mcp':s.local;
 }
 function drawAccess(s){
-  const legacy=!s.browserOnly&&!s.panelMode;
   $('panelAddress').textContent=location.origin+'/';
-  $('directPane').hidden=legacy;
-  if(legacy)return;
+  $('directPane').hidden = !s.local || !Array.isArray(s.roots);
+  if ($('directPane').hidden) return;
   const resource=directResource(s),box=$('directOut');
   $('directTarget').textContent=resource===s.local?'仅限本机使用。网页助手需要先打开公网连接。':'公网地址 · '+new URL(resource).host;
   const select=$('directRoot'), roots=s.roots.filter(r=>r.ok).map(r=>r.path);
@@ -660,13 +676,6 @@ function hideOAuth(){
 function drawOAuth(s){
   const legacy=!Array.isArray(s.oauthClients);
   $('geminiHelp').hidden=legacy;
-  const oldPanel=!s.browserOnly;
-  $('oldService').hidden=!legacy&&!oldPanel;
-  if(legacy||oldPanel){
-    $('upgrade').hidden=!s.wrapped;
-    const feature=legacy?'Gemini 手动连接':'纯浏览器管理';
-    $('oldHelp').textContent='当前服务 v'+s.version+' 暂不支持'+feature+'。'+(s.wrapped?'保存工作后重启即可加载新版。':'请点击右上角“退出 ToolOne”，然后重新运行启动脚本。');
-  }
   $('jumpOAuth').hidden=legacy;
   $('geminiSetup').hidden=legacy;
   if(legacy)return;
@@ -704,23 +713,28 @@ $('makeKey').onclick=async e=>{const r=await act('createKey',{name:$('keyName').
 $('saveOrigins').onclick=async e=>{if(await act('origins',{text:$('origins').value},e.target))toast('已保存。');};
 $('restart').onclick=async e=>{if(confirm('重启 ToolOne？\n\n正在运行的命令会停止。'+(S.tunnel.kind==='cloudflare'?'Cloudflare 临时地址会变，连接器要重新添加。':'')))await act('quit',{restart:true},e.target);};
 $('upgrade').onclick=()=>$('restart').click();
-let quitting=false,windowStream,leaving=false;
-async function trackWindow(){
-  if(windowStream||leaving||quitting)return;
-  const controller=windowStream=new AbortController();
+let quitting=false,tabStream,leaving=false;
+async function trackPanelTab(){
+  if(tabStream||leaving||quitting)return;
+  const controller=tabStream=new AbortController();
   try{
-    const r=await fetch('/api/window',{headers:{'x-toolone':KEY},signal:controller.signal,cache:'no-store'});
+    const r=await fetch('/api/panel-tab',{headers:{'x-toolone':KEY},signal:controller.signal,cache:'no-store'});
     if(r.ok)await r.text();
   }catch{}finally{
-    if(windowStream===controller)windowStream=undefined;
-    if(!leaving&&!quitting)setTimeout(trackWindow,750);
+    if(tabStream===controller)tabStream=undefined;
+    if(!leaving&&!quitting)setTimeout(trackPanelTab,750);
   }
 }
-window.addEventListener('pagehide',()=>{leaving=true;windowStream?.abort();windowStream=undefined;});
-window.addEventListener('pageshow',e=>{if(e.persisted){leaving=false;if(!headless&&typeof S?.exitOnClose==='boolean')trackWindow();}});
+window.addEventListener('pagehide',()=>{leaving=true;tabStream?.abort();tabStream=undefined;});
+window.addEventListener('pageshow',e=>{if(e.persisted){leaving=false;if(!$('closePref').hidden)trackPanelTab();}});
+$('aiLanguage').onchange = async e => {
+  const select = e.currentTarget;
+  const result = await act('aiLanguage', { language: select.value }, select);
+  select.value = (result?.state ?? S).aiLanguage;
+};
 $('exitOnClose').onchange=async e=>{
   const box=e.target,want=box.checked;
-  if(want&&!confirm('关闭最后一个面板 5 秒后退出 ToolOne？正在运行的任务会停止，公网连接会断开，临时网址会失效。')){box.checked=false;return;}
+  if(want&&!confirm('关闭最后一个面板标签页 5 秒后退出 ToolOne？正在运行的任务会停止，公网连接会断开，临时网址会失效。')){box.checked=false;return;}
   const r=await act('exitOnClose',{on:want},box);
   box.checked=r?r.state.exitOnClose:!!S.exitOnClose;
 };
@@ -737,7 +751,7 @@ $('quit').onclick=async e=>{
     try{await fetch('/ping',{cache:'no-store',signal:AbortSignal.timeout(1500)});}
     catch(err){
       if(err.name==='TimeoutError')continue;
-      msg.textContent='ToolOne 已退出，可以关闭此窗口。';
+      msg.textContent='ToolOne 已退出，可以关闭此标签页。';
       document.title='ToolOne 已退出';
       return;
     }

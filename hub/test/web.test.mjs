@@ -172,11 +172,7 @@ test('手动 OAuth 配对、密钥、PKCE、Basic 刷新和删除客户端', asy
 });
 
 
-test('取消独立窗口和原生文件选择，浏览器只能通过认证接口浏览目录',async()=>{
-  for(const name of ['pick','openPanel','panelMode']){
-    assert.equal((await panel(name,{mode:'app'})).status,404);
-  }
-  assert.equal((await panel('state')).browserOnly,true);
+test('网页目录选择只允许通过已认证的面板接口访问',async()=>{
   assert.equal((await fetch(O+'/api/folders',{method:'POST'})).status,404);
   assert.equal((await fetch(U+'/api/folders',{method:'POST'})).status,401);
   assert.equal((await panel('folders',{path:data})).status,400);
@@ -199,18 +195,60 @@ test('模拟公网转发，带密钥的网址可以直接初始化 MCP',async()=
     assert.equal((await send(d.url)).status,401);
   }finally{await panel('tunnel',{kind:'none'});}
 });
-test('只在最后一个授权面板断开后退出，刷新不会误退出', {timeout:25000},async()=>{
+test('AI language switches on live MCP, REST and OpenAPI connections without translating data', async t => {
+  const {client,auth} = await login();
+  t.after(async () => {
+    await panel('aiLanguage', {language:'zh'});
+    await client.close();
+  });
+  assert.equal((await panel('state')).aiLanguage, 'zh');
+  assert.equal((await panel('aiLanguage', {language:'fr'})).status, 400);
+  assert.equal((await panel('state')).aiLanguage, 'zh');
+  const headers = {authorization:'Bearer '+auth.s.tokens.access_token, 'content-type':'application/json'};
+  const api = async () => (await fetch(O+'/openapi.json', {headers})).json();
+  const rest = async name => (await fetch(O+'/rest/'+name, {method:'POST',headers,body:'{}'})).json();
+  const zh = (await client.listTools()).tools;
+  assert.equal((await panel('aiLanguage',{language:'en'})).state.aiLanguage, 'en');
+  const english = (await client.listTools()).tools;
+  assert.deepEqual(english.map(t=>t.name), zh.map(t=>t.name));
+  const noChinese = data => assert.doesNotMatch(JSON.stringify(data), /\p{Script=Han}/u);
+  noChinese(english);
+  noChinese(await client.listPrompts());
+  noChinese(await client.listResources());
+  noChinese(await client.readResource({uri:'toolone://session/guide'}));
+  noChinese(await api());
+  assert.match((await rest('workspace_info')).text, /Shared folder/);
+  assert.match((await rest('missing')).text, /Unknown tool/);
+  const raw = '没有找到匹配。用户原话';
+  const prompt = await client.getPrompt({name:'workspace',arguments:{request:raw}});
+  assert.ok(prompt.messages[0].content.text.endsWith(raw));
+  fs.writeFileSync(path.join(root,'中文.txt'),raw);
+  const invoke = (name,args={}) => client.callTool({name, arguments:args});
+  const read = await invoke('read_files',{files:[{path:'中文.txt'},{path:'missing-file.txt'}]});
+  assert.ok(read.content[0].text.includes(raw));
+  assert.equal(read.structuredContent.items[0].path,'中文.txt');
+  noChinese(read.structuredContent.items[1]);
+  noChinese(await invoke('search',{query:'[',regex:true}));
+  noChinese(await invoke('batch',{steps:[{tool:'process',args:{action:'list'}},{tool:'notes',args:{action:'search',text:'no such text'}}]}));
+  assert.match((await invoke('run_command',{shell:'node',command:'console.log("你好")'})).content[0].text,/exit code 0[\s\S]*你好/);
+  await panel('aiLanguage',{language:'zh'});
+  assert.deepEqual((await client.listTools()).tools,zh);
+  assert.match((await rest('missing')).text,/没有这个工具/);
+  assert.match((await api()).paths['/rest/list_dir'].post.summary,/列出文件夹/);
+});
+test('只在最后一个面板标签页断开后退出，刷新不会误退出', {timeout:25000},async()=>{
   if(process.platform==='linux'){
     assert.equal((await panel('exitOnClose',{on:true})).status,400);
     assert.equal((await panel('state')).exitOnClose,false);
     return;
   }
-  const url=U+'/api/window';
+  assert.equal((await panel('state')).trackTabs, true);
+  const url=U+'/api/panel-tab';
   assert.equal((await fetch(url)).status,401);
   // Keep the client socket and response alive until the simulated tab closes.
   const connect=()=>new Promise((resolve,reject)=>{
     http.get(url,{agent:false,headers:{'x-toolone':key}},res=>{
-      if(res.statusCode!==200){res.destroy();return reject(new Error('window stream '+res.statusCode));}
+      if(res.statusCode!==200){res.destroy();return reject(new Error('panel tab stream '+res.statusCode));}
       res.on('error',reject);
       res.once('data',()=>resolve(res));
       res.resume();

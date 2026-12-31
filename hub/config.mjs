@@ -1,3 +1,4 @@
+import { ai } from './ai-language.mjs';
 // Settings and small shared helpers. The settings file is re-read when it
 // changes, so a stdio instance follows switches made in the control panel.
 import fs from 'node:fs';
@@ -36,7 +37,7 @@ export class UserError extends Error {}
 
 const FILE = path.join(DATA, 'config.json');
 const DEFAULTS = {
-  mode: 'readonly', paused: false, allFiles: false, unlocked: false, mask: true, confirmFiles: false, roots: [SAMPLE],
+  aiLanguage: 'en', mode: 'readonly', paused: false, allFiles: false, unlocked: false, mask: true, confirmFiles: false, roots: [SAMPLE],
   groups: { command: true, git: true, system: true, agents: false, browser: false, desktop: false, plugins: false },
   newMode: 'inherit', exitOnClose: false, popup: true, awake: true, origins: [], agents: {}, plugins: {},
   port: 28810, panelPort: 28811, rootBindings: [], pathMappings: [],
@@ -110,13 +111,18 @@ function base() {
     catch { saved = { mode: 'readonly' }; console.error('[toolone] config.json 无法解析，已按只读模式启动。'); }
   }
   const map = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  // Discard retired panel options without removing unrelated settings from other versions.
+  for (const key of Object.keys(saved)) {
+    if (key.startsWith('panel') && !Object.hasOwn(DEFAULTS, key)) delete saved[key];
+  }
   const c = { ...DEFAULTS, ...saved, tunnel: { ...DEFAULTS.tunnel, ...map(saved.tunnel) }, agents: map(saved.agents), plugins: map(saved.plugins) };
+  // Preserve the original language for installations that predate this setting.
+  if (now && !['en', 'zh'].includes(saved.aiLanguage)) c.aiLanguage = 'zh';
   const g = { ...DEFAULTS.groups, ...map(saved.groups) };
   if (!WIN || SERVER) g.desktop = false;
   if (SERVER) {
     c.exitOnClose = c.popup = c.awake = false;
   }
-  delete c.panelMode; // Ignore the legacy app-window setting, including during upgrades.
   c.groups = Object.fromEntries(Object.keys(GROUPS).map(k => [k, g[k] === true]));
   if (!Object.hasOwn(MODES, c.mode)) c.mode = 'readonly';
   c.allFiles = c.allFiles === true;
@@ -182,12 +188,17 @@ export function saveConfig(patch) {
 }
 
 export const MASK = '[已遮盖密钥]';
+export const EN_MASK = '[ToolOne:key]';
+export const secretMask = () => ai(MASK, EN_MASK);
 /** Hide credentials in text for assistants, unless the user switched that off. */
 export const mask = text => base().mask ? hide(text) : text;
 /** Hide common credential formats. Best effort. */
 export function hide(text, preserveOffsets = false) {
   // Paged output uses absolute UTF-16 offsets even when credentials are hidden.
-  const redact = value => preserveOffsets === true ? MASK.padEnd(value.length, '•') : MASK;
+  const marker = secretMask();
+  const redact = value => preserveOffsets === true
+    ? value.length < marker.length ? '•'.repeat(value.length) : marker.padEnd(value.length, '•')
+    : marker;
   const keepPrefix = (match, prefix) => prefix + redact(match.slice(prefix.length));
   return text
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, redact)

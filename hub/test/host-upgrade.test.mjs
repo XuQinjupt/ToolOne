@@ -164,6 +164,15 @@ test('各插件独立切换。旧授权默认按需，清单和提示不预载�
   policy('smallclock',['current_time'],{exposure:'always'});
   const alias=(await tools()).find(row=>row.name.startsWith('ext_smallclock_')).name;
   assert.match(result(await client.callTool({name:alias,arguments:clock.args})),/UTC/);
+  saveConfig({aiLanguage:'en'});
+  try {
+    assert.doesNotMatch(JSON.stringify(await tools()), /\p{Script=Han}/u);
+    assert.doesNotMatch(result(await via({action:'search',query:'clock'})), /\p{Script=Han}/u);
+    assert.doesNotMatch(result(await client.callTool({name:alias,arguments:clock.args})), /\p{Script=Han}/u);
+    const counts = await via({action:'call',server:'wordcount',tool:'count_text',args:{text:'测试'}});
+    assert.match(result(counts), /Characters: 2/);
+    assert.equal((await via({action:'call',server:'wordcount',tool:'unique_lines',args:{text:'a'}})).isError,true);
+  } finally { saveConfig({aiLanguage:'zh'}); }
   policy('smallclock',['current_time'],{exposure:'demand'});
   assert.equal((await client.callTool({name:alias,arguments:{}})).isError,true);
   assert.match(result(await via(clock)),/UTC/);
@@ -210,4 +219,36 @@ test('MCP 直列插件保留参数，拒绝未选工具、跨用户、失效别�
   await assert.rejects(alice.readResource({uri}));
   for(let i=0;i<30&&!notified;i++)await delay(100);
   assert.ok(notified);assert.doesNotMatch(JSON.stringify(await local.listTools()),/ext_demo/);
+});
+
+test('AI language stays fixed during approvals, updates lists and preserves user input', async t => {
+  const {approvals,answer,questions,reply}=await import('../jobs.mjs');
+  saveConfig({aiLanguage:'zh',mode:'auto',confirmFiles:true});
+  t.after(()=>saveConfig({aiLanguage:'zh',confirmFiles:false}));
+  const client=await connect(t,()=> 'language-test');
+  let notified=false;
+  client.setNotificationHandler(ToolListChangedNotificationSchema,()=>{notified=true});
+  saveConfig({aiLanguage:'en'});
+  for(let i=0;i<30&&!notified;i++)await delay(100);
+  assert.ok(notified);
+  assert.match((await client.listTools()).tools[0].title,/workspace/i);
+  const shared = {name:'demo',grant:'folder',perm:()=>({roots:[root],mode:'readonly'})};
+  const restricted=await connect(t,shared);
+  assert.match(restricted.getInstructions(),/authorized shared folders/);
+  assert.doesNotMatch(restricted.getInstructions(),/run_command|write_file/);
+  assert.ok(!(await restricted.listTools()).tools.some(tool=>tool.name==='run_command'));
+  const write=invoke('write_file',{path:'language-test.txt',content:'保留原文'});
+  saveConfig({aiLanguage:'zh'});
+  answer([...approvals.keys()][0],'once');
+  assert.match(result(await write),/Created/);
+  assert.equal(get('language-test.txt'),'保留原文');
+  saveConfig({aiLanguage:'en'});
+  const denied=invoke('write_file',{path:'denied.txt',content:'test'});
+  answer([...approvals.keys()][0],'no');
+  assert.match(result(await denied),/not approved/);
+  const question=invoke('ask_user',{message:'Continue?'});
+  const q=[...questions.values()][0];
+  assert.deepEqual(q.choices,['Done']);
+  reply(q.id,'没有找到匹配。');
+  assert.match(result(await question),/User replied: 没有找到匹配。/);
 });

@@ -31,10 +31,12 @@ test('全新 stdio 配置使用安装位置，不依赖当前目录，默认只�
   const c = JSON.parse(fs.readFileSync(path.join(dir, 'config.json')));
   assert.deepEqual(c.roots, ['./workspace']);
   assert.equal(c.mode, 'readonly');
+  assert.equal(c.aiLanguage, 'en');
+  assert.match(client.getInstructions(), /read-only/);
   assert.equal(c.tunnel.auto, false);
   const r = await client.callTool({ name: 'workspace_info', arguments: {} });
   assert.match(r.content[0].text, /workspace/);
-  assert.match((await client.callTool({ name: 'run_command', arguments: { command: 'echo x' } })).content[0].text, /只读/);
+  assert.match((await client.callTool({ name: 'run_command', arguments: { command: 'echo x' } })).content[0].text, /Read-only/);
   assert.ok(client.getServerCapabilities().prompts);
   assert.deepEqual((await client.listPrompts()).prompts.map(p => p.name), ['workspace']);
   const prompt = await client.getPrompt({ name: 'workspace', arguments: { request: '检查目录' } });

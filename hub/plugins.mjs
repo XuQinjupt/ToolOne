@@ -1,3 +1,4 @@
+import { ai, currentLanguage } from './ai-language.mjs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -52,7 +53,7 @@ export function addRemote({id,name,url,auth}){
   return name;
 }
 const live=new Map(), probing=new Map(), errors=new Map(), closing=new Set();
-const denied=()=>{throw new UserError('插件或工具未授权。请在本机「插件」页检查开关、工具和助手权限。')};
+const denied=()=>{throw new UserError(ai('插件或工具未授权。请在本机「插件」页检查开关、工具和助手权限。', 'Plugin or tool unauthorized. Check the plugin settings, tool permissions and assistant access in the local panel.'))};
 const revision=()=>crypto.randomUUID();
 const entry=(name,c=config())=>validName(name)&&Object.hasOwn(c.plugins,name)?c.plugins[name]:null;
 const disabled=()=>({on:false,ask:true,local:false,grants:[],allowed:[]});
@@ -134,12 +135,34 @@ export function pluginAlias(server,tool){
   const slug=s=>s.replace(/[^A-Za-z0-9_-]+/g,'_');
   return 'ext_'+slug(server).slice(0,18)+'_'+slug(tool.name).slice(0,26)+'_'+digest([server,tool.name,tool.signature]).slice(0,12);
 }
+// Translate only our bundled plugins for display. Keep the signed catalog,
+// aliases and authorization checks independent of the chosen language.
+const bundledEnglish = {
+  current_time: { about: 'Read local time or convert a zoned ISO timestamp to a target time zone offline.',
+    timeZone: 'IANA time zone, e.g. Asia/Shanghai', instant: 'ISO 8601 timestamp with Z or a UTC offset' },
+  count_text: { about: 'Count characters, non-whitespace characters and lines in the supplied text.', text: 'Plain text to process' },
+  unique_lines: { about: 'Remove exact duplicate lines while preserving order.', text: 'Plain text to process' }
+};
+function displayCatalog(s) {
+  if (!s.builtin || currentLanguage() !== 'en') return s.catalog;
+  return s.catalog.map(tool => {
+    if (!Object.hasOwn(bundledEnglish, tool.name)) return tool;
+    const {about, ...fields} = bundledEnglish[tool.name];
+    try {
+      const schema = JSON.parse(tool.schema);
+      for (const [name, description] of Object.entries(fields)) {
+        if (schema.properties?.[name]) schema.properties[name].description = description;
+      }
+      return {...tool, about, schema: JSON.stringify(schema)};
+    } catch { return tool; }
+  });
+}
 export function nativePlugins(){
   const rows=new Map();
   let budget=180000;
   for(const server of visiblePlugins(true)){
     const s=entry(server);
-    for(const t of s.catalog){
+    for(const t of displayCatalog(s)){
       if(!selection(s).includes(t.name))continue;
       if(rows.size>=48)return rows;
       const name=pluginAlias(server,t);
@@ -155,7 +178,7 @@ export function nativePlugins(){
       if(inputSchema?.type!=='object')continue;
       budget-=t.schema.length;
       rows.set(name,{server,tool:t.name,definition:{name,title:server+' · '+t.name,
-        description:'外部插件 '+server+' / '+t.name+'。仅作能力说明：'+t.about,
+        description:ai('外部插件 ', 'External plugin ')+server+' / '+t.name+ai('。仅作能力说明：', '. Capability description only: ')+t.about,
         inputSchema,annotations:{readOnlyHint:false,destructiveHint:true,openWorldHint:true}}});
     }
   }
@@ -222,7 +245,7 @@ function transport(setting,p){
   if(setting.builtin==='local-text')setting={command:process.execPath,args:[path.join(HUB,'text-plugin.mjs')]};
   if(setting.browserOAuth){
     const s=requireEntry(p.name,p.rev);
-    if(!loginState(p.name,s).signedIn)throw new UserError('请先登录插件。');
+    if(!loginState(p.name,s).signedIn)throw new UserError(ai('请先登录插件。', 'Sign in to the plugin first.'));
     return new StreamableHTTPClientTransport(new URL(setting.url),{fetch:authenticatedFetch(p.name,s.loginId,setting.url)});
   }
   if(setting.url) return new StreamableHTTPClientTransport(new URL(setting.url),{
@@ -230,7 +253,7 @@ function transport(setting,p){
   });
   const found=path.isAbsolute(setting.command)?setting.command:which(setting.command)||setting.command;
   if(WIN && /\.(?:cmd|bat)$/i.test(found) && setting.args.some(a=>/["%!\r\n&|<>^]/.test(a)))
-    throw new UserError('批处理参数含不安全的特殊字符。请使用可执行程序直接启动。');
+    throw new UserError(ai('批处理参数含不安全的特殊字符。请使用可执行程序直接启动。', 'Unsafe characters in batch arguments. Launch the executable directly.'));
   const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(PATH|PATHEXT|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|LANG|TEMP|TMP|TMPDIR|SYSTEMROOT|COMSPEC|WINDIR|PROGRAMFILES)$/i.test(k)));
   const conn=new StdioClientTransport({command:found,args:setting.args,cwd:setting.cwd,
     env:{...env,...setting.env,TOOLONE_PLUGIN_CHILD:'1'},stderr:'pipe'});
@@ -245,7 +268,7 @@ function clean(text,s){
   const secrets=[...Object.values(s.headers||{}),...Object.values(s.env||{})];
   for(const v of Object.values(s.headers||{}))if(/^Bearer\s+/i.test(v))secrets.push(v.replace(/^Bearer\s+/i,''));
   if(s.url)secrets.push(...new URL(s.url).searchParams.values());
-  for(const token of secrets)if(token.length>=5)value=value.replaceAll(token,'[已遮盖]');
+  for(const token of secrets)if(token.length>=5)value=value.replaceAll(token,ai('[已遮盖]', '[redacted]'));
   return fileMask(hide(value));
 }
 async function open(p,setting){
@@ -259,22 +282,22 @@ async function open(p,setting){
     for(let i=0;i<20;i++){
       const page=await p.client.listTools(cursor?{cursor}:undefined,opts);
       for(const tool of page.tools){
-        if(!/^[\p{L}\d_.:-]{1,120}$/u.test(tool.name)||seen.has(tool.name)) throw new UserError('工具名称重复或不受支持。');
+        if(!/^[\p{L}\d_.:-]{1,120}$/u.test(tool.name)||seen.has(tool.name)) throw new UserError(ai('工具名称重复或不受支持。', 'Duplicate or unsupported tool name.'));
         seen.add(tool.name);
         const schema=JSON.stringify(tool.inputSchema??{});
         const row={name:tool.name,about:clean(tool.description||'',setting).replace(/\s+/g,' ').slice(0,400),
           schema:clean(schema,setting).slice(0,16000),signature:digest([tool.name,tool.description,tool.inputSchema])};
         total+=JSON.stringify(row).length;
-        if(total>500000 || list.length>=500) throw new UserError('工具目录超过安全上限。');
+        if(total>500000 || list.length>=500) throw new UserError(ai('工具目录超过安全上限。', 'Tool catalog exceeds the safety limit.'));
         list.push(row);
       }
       cursor=page.nextCursor;
       if(!cursor) return list;
     }
-    throw new UserError('工具目录分页太多。');
+    throw new UserError(ai('工具目录分页太多。', 'Too many tool catalog pages.'));
   } finally {clearTimeout(timer)}
 }
-const failure=e=>e instanceof UserError?e.message:'连接失败，请核对启动程序、依赖、网络或凭据。';
+const failure=e=>e instanceof UserError?e.message:ai('连接失败，请核对启动程序、依赖、网络或凭据。', 'Connection failed. Check the program, dependencies, network or credentials.');
 export async function pluginLogin({name,rev},origin){
   const s=requireEntry(name,rev);
   if(!rev||!normalize(name,s).browserOAuth||probing.has(name))throw new UserError('请先检查插件配置或等待检测完成。');
@@ -401,16 +424,17 @@ async function execute(job,name,s,tool,args){
     if(!valid()||p.closed) denied();
     const original=s.catalog.find(t=>t.name===tool);
     if(!tools.some(t=>t.name===tool&&t.signature===original.signature))
-      throw new UserError('工具声明已变化，请在本机重新检测与授权。');
+      throw new UserError(ai('工具声明已变化，请在本机重新检测与授权。', 'Tool definitions changed. Inspect and authorize the plugin again locally.'));
     errors.delete(name);
-    const result=await p.client.callTool({name:tool,arguments:args||{}},undefined,{signal:controller.signal,timeout:590000});
+    const result=await p.client.callTool({name:tool,arguments:args||{},
+      ...(s.builtin && {_meta:{'toolone/language':currentLanguage() ?? 'zh'}})},undefined,{signal:controller.signal,timeout:590000});
     if(!valid()) denied();
     const blocks=[],lines=[];
     for(const block of result.content||[]){
       if(block.type==='image'){
-        if(blocks.length>=3 || block.data.length>20000000) throw new UserError('插件图片超过限额。');
+        if(blocks.length>=3 || block.data.length>20000000) throw new UserError(ai('插件图片超过限额。', 'Plugin image limit exceeded.'));
         blocks.push((await sanitizeImage(Buffer.from(block.data,'base64'),{signal:controller.signal})).block);
-        lines.push('（图片）');
+        lines.push(ai('（图片）', '(image)'));
       }else if(block.type==='text')lines.push(block.text);
       else if(block.resource?.text)lines.push(block.resource.text);
     }
@@ -437,33 +461,33 @@ export function plugins(who,{action,server,tool,query,args}){
   const names=visiblePlugins();
   if(server&&!names.includes(server)) denied();
   if(action==='reconnect'){
-    if(!server)throw new UserError('请指定要重连的插件 server。');
+    if(!server)throw new UserError(ai('请指定要重连的插件 server。', 'Specify the plugin server to reconnect.'));
     const owner=scope.getStore()?.grant||'';
     if([...jobs.values()].some(j=>!j.ended&&j.plugin?.name===server&&j.plugin.owner===owner))
-      throw new UserError('插件仍有任务，请先等待任务结束。');
+      throw new UserError(ai('插件仍有任务，请先等待任务结束。', 'Wait for running plugin jobs to finish first.'));
     const session=live.get(JSON.stringify([server,owner]));
     disconnect(session);
-    return '已清除本连接的插件会话。下次获准调用时重新连接并核对声明。';
+    return ai('已清除本连接的插件会话。下次获准调用时重新连接并核对声明。', 'Plugin session cleared for this connection. The next authorized call will reconnect and verify tool definitions.');
   }
   if(action==='call'){
-    if(!server||!tool) throw new UserError('需要 server 和 tool。');
+    if(!server||!tool) throw new UserError(ai('需要 server 和 tool。', 'server and tool are required.'));
     const s=entry(server);
     if(!permitted(server,s.rev,tool))denied();
     const store=scope.getStore();
     const plugin={owner:store?.grant||'',name:server,tool,ask:s.ask!==false,
       valid:()=>scope.run(store,()=>permitted(server,s.rev,tool))};
-    return run(who,{command:tool+' '+JSON.stringify(args||{},null,1),shell:'插件 '+server,timeout:600,plugin,
+    return run(who,{command:tool+' '+JSON.stringify(args||{},null,1),shell:ai('插件 ', 'Plugin ')+server,timeout:600,plugin,
       launch:job=>{void execute(job,server,s,tool,args)}});
   }
-  if(!names.length)return '还没有添加或授权插件。请在本机「插件」页检查设置。';
+  if(!names.length)return ai('还没有添加或授权插件。请在本机「插件」页检查设置。', 'No plugins added or authorized. Check the local plugin settings.');
   const words=(query||'').toLowerCase().split(/\s+/).filter(Boolean);
   const out=[];
   for(const name of server?[server]:names){
     const s=entry(name);
-    const hit=s.catalog.filter(t=>selection(s).includes(t.name)&&words.every(w=>(name+' '+t.name+' '+t.about).toLowerCase().includes(w)));
+    const hit=displayCatalog(s).filter(t=>selection(s).includes(t.name)&&words.every(w=>(name+' '+t.name+' '+t.about).toLowerCase().includes(w)));
     if(!hit.length)continue;
-    out.push('## '+name+'（'+hit.length+' 个工具）\n'+hit.slice(0,action==='search'?12:60).map(t=>
-      '- '+t.name+'：'+t.about.slice(0,action==='search'?400:120)+(action==='search'?'\n  参数 '+t.schema:'')).join('\n'));
+    out.push('## '+name+ai('（', ' (')+hit.length+ai(' 个工具）\n', ' tools)\n')+hit.slice(0,action==='search'?12:60).map(t=>
+      '- '+t.name+ai('：', ': ')+t.about.slice(0,action==='search'?400:120)+(action==='search'?ai('\n  参数 ', '\n  Parameters ')+t.schema:'')).join('\n'));
   }
-  return (out.join('\n\n')||'没有匹配的已授权工具。').slice(0,90000);
+  return (out.join('\n\n')||ai('没有匹配的已授权工具。', 'No matching authorized tools.')).slice(0,90000);
 }

@@ -47,9 +47,9 @@ test('打字和按键只进入指定窗口', async () => {
   const s = await run({ action: 'controls', window: id, query: '姓名框' }), r = /(e\d+)/.exec(s)[1], [, x, y] = /@(\d+),(\d+)/.exec(s); await run({ action: 'click', window: id, x: +x, y: +y }); await run({ action: 'key', window: id, keys: 'home shift+end' }); assert.match(await run({ action: 'type', window: id, text: '你好 Hi+1' }), /完成/); assert.match(await run({ action: 'controls', window: id, query: '姓名框' }), /= 你好 Hi\+1/); assert.ok(r);
   assert.match(await run({ action: 'type', text: 'x' }), /需要 window/); assert.match(await run({ action: 'key', window: id, keys: 'win+r' }), /不支持 Win/);
 });
-test('不能操作 ToolOne 自己的确认窗口', async () => {
-  const [c, own] = await open('ToolOne · 需要你确认'); try {
-    assert.doesNotMatch(await run({ action: 'windows' }), /需要你确认/); for (const a of [{ action: 'controls' }, { action: 'screenshot' }, { action: 'click', x: 50, y: 50 }, { action: 'type', text: 'x' }, { action: 'key', keys: 'enter' }, { action: 'window', state: 'close' }]) assert.match(await run({ ...a, window: own }), /不能操作 ToolOne/, a.action);
+test('桌面工具拒绝操作带有 ToolOne 审批页标题的浏览器', async () => {
+  const [c, own] = await open('ToolOne · 本机助手确认 - Microsoft Edge'); try {
+    assert.doesNotMatch(await run({ action: 'windows' }), /本机助手确认/); for (const a of [{ action: 'controls' }, { action: 'screenshot' }, { action: 'click', x: 50, y: 50 }, { action: 'type', text: 'x' }, { action: 'key', keys: 'enter' }, { action: 'window', state: 'close' }]) assert.match(await run({ ...a, window: own }), /不能操作 ToolOne/, a.action);
   } finally { c.kill(); }
 });
 test('两个助手不能同时抢鼠标；只读和谨慎模式只能看', async () => {

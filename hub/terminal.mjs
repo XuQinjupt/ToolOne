@@ -1,3 +1,4 @@
+import { ai } from './ai-language.mjs';
 // Terminals that stay open between calls, so variables and the current folder
 // are kept. Each input is sent as one base64 line and answered with a marker.
 import fs from 'node:fs';
@@ -67,16 +68,16 @@ const POSIX_HOST = [
 
 export async function open({ shell, cwd }) {
   const dir = resolve(cwd), owner = scope.getStore()?.grant || '';
-  if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new UserError('工作目录不存在。');
-  if (terminals.size >= 8) throw new UserError('打开的终端太多，请先用 close 关掉一些。');
+  if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new UserError(ai('工作目录不存在。', 'Working directory does not exist.'));
+  if (terminals.size >= 8) throw new UserError(ai('打开的终端太多，请先用 close 关掉一些。', 'Too many open terminals. Use close to release some.'));
   let file, args, temp;
   if (['bash', 'sh', 'zsh'].includes(shell)) {
     ({ file, args } = shellInvocation(shell, shell === 'bash' ? BASH_HOST : POSIX_HOST));
     if (shell !== 'bash') args.push('toolone-terminal', file, ...(shell === 'zsh' ? ['-f'] : []));
   } else {
-    if (!Object.hasOwn(HOST, shell)) throw new UserError('[SHELL_UNSUPPORTED] 常驻终端不支持所选 Shell。');
+    if (!Object.hasOwn(HOST, shell)) throw new UserError(ai('[SHELL_UNSUPPORTED] 常驻终端不支持所选 Shell。', '[SHELL_UNSUPPORTED] Persistent terminals do not support this shell.'));
     file = { powershell: PS, node: process.execPath, python: python() }[shell];
-    if (!file) throw new UserError('没有安装 Python。');
+    if (!file) throw new UserError(ai('没有安装 Python。', 'Python is not installed.'));
     const [ext, code] = HOST[shell];
     temp = path.join(os.tmpdir(), 'toolone-' + crypto.randomUUID() + ext);
     fs.writeFileSync(temp, code, { flag: 'wx', mode: 0o600 });
@@ -95,14 +96,14 @@ export async function open({ shell, cwd }) {
   const end = code => {
     if (!terminals.delete(id)) return;
     if (temp) fs.rm(temp, { force: true }, () => {});
-    if (t.job) { push(t.job, t.rest + '\n（终端已关闭）'); settle(t.job, t.job.timedOut ? 'timeout' : t.job.stopped ? 'stopped' : 'done', Number.isInteger(code) ? code : -1); }
+    if (t.job) { push(t.job, t.rest + ai('\n（终端已关闭）', '\n(Terminal closed)')); settle(t.job, t.job.timedOut ? 'timeout' : t.job.stopped ? 'stopped' : 'done', Number.isInteger(code) ? code : -1); }
   };
   child.once('close', end);
   await new Promise((resolve, reject) => {
     child.once('spawn', resolve);
     child.on('error', error => {
       end(-1);
-      reject(new UserError(error.code === 'ENOENT' ? '[SHELL_UNAVAILABLE] 指定终端已不可用。' : '无法启动指定终端。'));
+      reject(new UserError(error.code === 'ENOENT' ? ai('[SHELL_UNAVAILABLE] 指定终端已不可用。', '[SHELL_UNAVAILABLE] Selected terminal is unavailable.') : ai('无法启动指定终端。', 'Failed to start the selected terminal.')));
     });
   });
   return t;
@@ -113,7 +114,7 @@ function bufferIdle(t,text){
   t.idle=(t.idle+text).slice(-32000);
 }
 export function idleOutput(t){
-  const out=(t.dropped?'（早期后台输出已截断）\n':'')+t.idle;
+  const out=(t.dropped?ai('（早期后台输出已截断）\n', '(Earlier background output truncated)\n'):'')+t.idle;
   t.idle='';t.dropped=false;
   return out;
 }
@@ -134,15 +135,15 @@ function take(t, text) {
 }
 export function get(id) {
   const t = terminals.get(id), owner = scope.getStore()?.grant || '';
-  if (!t || t.owner !== owner) throw new UserError('没有这个终端：' + id + '。用 open 新开一个。');
+  if (!t || t.owner !== owner) throw new UserError(ai('没有这个终端：', 'Unknown terminal: ') + id + ai('。用 open 新开一个。', '. Use open to create one.'));
   return t;
 }
 export function send(who, { id, input, timeout }) {
   const t = get(id);
-  if (t.job) throw new UserError('上一条还没结束（任务 ' + t.job.id + '），用 process 继续等或停止。停止会关闭这个终端。');
-  if (resolveLocal(t.cwd) !== t.cwd) throw new UserError('终端目录已变化，请重新打开。');
+  if (t.job) throw new UserError(ai('上一条还没结束（任务 ', 'Previous command is still running (job ') + t.job.id + ai('），用 process 继续等或停止。停止会关闭这个终端。', '). Wait or stop with process. Stopping closes this terminal.'));
+  if (resolveLocal(t.cwd) !== t.cwd) throw new UserError(ai('终端目录已变化，请重新打开。', 'Terminal directory changed. Reopen the terminal.'));
   return run(who, { command: input, shell: '终端 ' + id + ' ' + t.shell, cwd: t.cwd, cwdResolved: true, timeout, launch: job => {
-    if (t.job || !terminals.has(id)) throw new UserError('终端正忙或已关闭。');
+    if (t.job || !terminals.has(id)) throw new UserError(ai('终端正忙或已关闭。', 'Terminal busy or closed.'));
     Object.assign(t, { job, lastJob:job.id, mark: '__T' + crypto.randomBytes(6).toString('hex') + '__', rest: '', used: Date.now() });
     job.child = t.child;
     t.child.stdin.write(t.mark + ' ' + Buffer.from(input).toString('base64') + '\n');

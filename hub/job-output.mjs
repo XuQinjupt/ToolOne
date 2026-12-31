@@ -1,4 +1,4 @@
-import { MASK } from './config.mjs';
+import { secretMask } from './config.mjs';
 
 const LIMIT = 2_000_000, HISTORY_TAIL = 128_000;
 const CHANNELS = { stdout: 'o', stderr: 'e' };
@@ -27,14 +27,14 @@ function protect(raw, context = '', cut = 0) {
   const nextContext = cut ? carry?.prefix ?? input.slice(Math.max(0, boundary - 160), boundary) : context;
   spans.sort((a, b) => a[0] - b[0]);
   let end = origin;
-  const chunks = [];
+  const chunks = [], marker = secretMask();
   for (let i = 0; i < spans.length; i++) {
     let [first, last] = spans[i];
     if (last <= end) continue;
     while (i + 1 < spans.length && spans[i + 1][0] < last) last = Math.max(last, spans[++i][1]);
     first = Math.max(first, end);
     const length = last - first;
-    chunks.push(input.slice(end, first), length < MASK.length ? '•'.repeat(length) : MASK.padEnd(length, '•'));
+    chunks.push(input.slice(end, first), length < marker.length ? '•'.repeat(length) : marker.padEnd(length, '•'));
     end = last;
   }
   chunks.push(input.slice(end));

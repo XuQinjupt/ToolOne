@@ -1,15 +1,16 @@
+import { ai } from './ai-language.mjs';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { WIN, MAC, HUB, UserError } from './config.mjs';
 
-const errors = {
-  IMAGE_LIMIT: '图片大小或像素数量超限。',
-  IMAGE_INVALID: '无法作为图片打开。请检查图片格式与本机解码器。',
-  IMAGE_SANITIZE_FAILED: '无法安全清理图片或处理超时，未返回原图。'
-};
 function failure(code = 'IMAGE_SANITIZE_FAILED') {
+  const errors = {
+    IMAGE_LIMIT: ai('图片大小或像素数量超限。', 'Image size or pixel count exceeds the limit.'),
+    IMAGE_INVALID: ai('无法作为图片打开。请检查图片格式与本机解码器。', 'Cannot open image. Check its format and the local decoder.'),
+    IMAGE_SANITIZE_FAILED: ai('无法安全清理图片或处理超时，未返回原图。', 'Image cleanup failed or timed out. Original image withheld.')
+  };
   const message = errors[code] || errors.IMAGE_SANITIZE_FAILED;
   return Object.assign(new UserError('[' + code + '] ' + message), { code });
 }

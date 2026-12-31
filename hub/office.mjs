@@ -1,3 +1,4 @@
+import { ai } from './ai-language.mjs';
 // Text of Word, Excel and PowerPoint files. They are zip archives of XML.
 import fs from 'node:fs';
 import zlib from 'node:zlib';
@@ -7,11 +8,11 @@ export const OFFICE = new Set(['.docx', '.xlsx', '.xlsm', '.pptx']);
 const LIMIT = 60 * 1048576;
 
 function unzip(file) {
-  if (fs.statSync(file).size > LIMIT) throw new UserError('文件超过 60 MB。');
+  if (fs.statSync(file).size > LIMIT) throw new UserError(ai('文件超过 60 MB。', 'File exceeds 60 MB.'));
   const b = fs.readFileSync(file);
   let end = b.length - 22;
   while (end >= 0 && b.readUInt32LE(end) !== 0x06054b50) end--;
-  if (end < 0) throw new UserError('文件已损坏、加密，或不是新版 Office 格式。');
+  if (end < 0) throw new UserError(ai('文件已损坏、加密，或不是新版 Office 格式。', 'File damaged, encrypted or in an unsupported Office format.'));
   const parts = new Map();
   let at = b.readUInt32LE(end + 16);
   for (let i = b.readUInt16LE(end + 10); i > 0 && b.readUInt32LE(at) === 0x02014b50; i--) {
@@ -25,7 +26,7 @@ function unzip(file) {
     if (!p) return '';
     const from = p.at + 30 + b.readUInt16LE(p.at + 26) + b.readUInt16LE(p.at + 28), raw = b.subarray(from, from + p.size);
     const out = p.method ? zlib.inflateRawSync(raw, { maxOutputLength: LIMIT }) : raw;
-    if ((used += out.length) > 2 * LIMIT) throw new UserError('文件展开后太大。');
+    if ((used += out.length) > 2 * LIMIT) throw new UserError(ai('文件展开后太大。', 'Uncompressed file too large.'));
     return out.toString('utf8');
   } };
 }
@@ -50,13 +51,13 @@ function sheets(zip) {
   const lines = [];
   for (const m of pick(zip.text('xl/workbook.xml'), /<sheet\b[^>]*>/g)) {
     const to = target[/r:id="([^"]*)"/.exec(m[0])?.[1]] || '', xml = zip.text(to.startsWith('/') ? to.slice(1) : 'xl/' + to);
-    lines.push('## 工作表 ' + plain(/\bname="([^"]*)"/.exec(m[0])?.[1] || ''));
+    lines.push(ai('## 工作表 ', '## Sheet ') + plain(/\bname="([^"]*)"/.exec(m[0])?.[1] || ''));
     for (const r of pick(xml, /<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
       const cells = pick(r[1] || '', /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g).map(c => {
         const ref = /\br="([A-Z]+\d+)"/.exec(c[1])?.[1] || '', type = /\bt="(\w+)"/.exec(c[1])?.[1], v = /<v>([^<]*)<\/v>/.exec(c[2] || '')?.[1];
         const f = /<f\b[^>]*>([^<]*)<\/f>/.exec(c[2] || '')?.[1];
         const value = type === 's' ? shared[Number(v)] ?? '' : type === 'inlineStr' ? pick(c[2] || '', /<t(?:\s[^>]*)?>([^<]*)</g).map(t => plain(t[1])).join('') : plain(v ?? '');
-        return value || f ? ref + '=' + value.replace(/\s*\n\s*/g, ' ') + (f ? '（公式 ' + plain(f) + '）' : '') : '';
+        return value || f ? ref + '=' + value.replace(/\s*\n\s*/g, ' ') + (f ? ai('（公式 ', ' (formula ') + plain(f) + ai('）', ')') : '') : '';
       }).filter(Boolean);
       if (cells.length) lines.push(cells.join('\t'));
     }
@@ -66,11 +67,11 @@ function sheets(zip) {
 function slides(zip) {
   const n = s => Number(/(\d+)\.xml$/.exec(s)[1]), lines = [];
   for (const name of zip.names.filter(s => /^ppt\/slides\/slide\d+\.xml$/.test(s)).sort((a, b) => n(a) - n(b))) {
-    lines.push('## 第 ' + n(name) + ' 页');
+    lines.push(ai('## 第 ', '## Slide ') + n(name) + ai(' 页', ''));
     lines.push(...pick(zip.text(name), /<a:p>[\s\S]*?<\/a:p>/g).map(p => runs(p[0])).filter(s => s.trim()));
     const rel = /Target="\.\.\/(notesSlides\/[^"]+)"/.exec(zip.text(name.replace('slides/', 'slides/_rels/') + '.rels'))?.[1];
     const note = rel ? pick(zip.text('ppt/' + rel), /<a:p>[\s\S]*?<\/a:p>/g).map(p => runs(p[0])).filter(s => s.trim() && !/^\d+$/.test(s.trim())) : [];
-    if (note.length) lines.push('备注：' + note.join(' '));
+    if (note.length) lines.push(ai('备注：', 'Notes: ') + note.join(' '));
   }
   return lines;
 }
@@ -79,5 +80,5 @@ export function officeText(file, ext) {
   try {
     const zip = unzip(file);
     return (ext === '.docx' ? word : ext === '.pptx' ? slides : sheets)(zip);
-  } catch (e) { throw e instanceof UserError ? e : new UserError('无法读取这个 Office 文件：' + e.message); }
+  } catch (e) { throw e instanceof UserError ? e : new UserError(ai('无法读取这个 Office 文件：', 'Unable to read this Office file: ') + e.message); }
 }

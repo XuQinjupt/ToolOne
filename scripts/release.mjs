@@ -10,7 +10,7 @@ const root = fs.realpathSync.native(path.join(import.meta.dirname, '..'));
 const dist = path.join(root, 'dist');
 const runtime = [
   'README.md', '启动.cmd', 'start.command', 'start.sh', 'scripts/server.mjs', 'scripts/launch.mjs', 'scripts/prepare.mjs',
-  ...['agents', 'auth', 'batch', 'images', 'image-worker', 'job-output', 'descendants', 'browser', 'config', 'desktop', 'files', 'health', 'jobs',
+  ...['ai-language', 'agents', 'auth', 'batch', 'images', 'image-worker', 'job-output', 'descendants', 'browser', 'config', 'desktop', 'files', 'health', 'jobs',
     'storage', 'main', 'office', 'panel', 'paths', 'plugins', 'vault','plugin-oauth', 'plugin-sources', 'plugin-inventory', 'risk', 'search-worker', 'system',
     'terminal', 'text-plugin', 'clock-plugin', 'tools', 'tunnel'].map(n => 'hub/' + n + '.mjs'),
   ...['package.json', 'package-lock.json', 'panel.html', 'plugin-center.js', 'plugin-center.css', 'storage.js',

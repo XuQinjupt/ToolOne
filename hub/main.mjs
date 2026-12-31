@@ -1,3 +1,4 @@
+import { ai, withLanguage } from './ai-language.mjs';
 // Entry point.
 //   node main.mjs [--open]   web assistants through OAuth + optional tunnel
 //   node main.mjs --stdio    Claude Desktop, Claude Code, Cursor (browser approval on loopback)
@@ -25,7 +26,7 @@ import {startStorage} from './storage.mjs';
 import {migrateCredentials} from './config.mjs';
 import { doctor, keepAwake } from './health.mjs';
 import * as net from './tunnel.mjs';
-import { openPanel, panel, watching, publishPanelSession } from './panel.mjs';
+import { openPanelInBrowser, panel, watching, publishPanelSession } from './panel.mjs';
 
 /** The app served at one origin. Rebuilt whenever the public address changes. */
 export function publicApp(origin, panelPort) {
@@ -81,14 +82,15 @@ export function publicApp(origin, panelPort) {
     await transport.handleRequest(req, res, req.body);
   });
   // The same tools as a plain web API, for services without MCP (Custom GPT, Open WebUI, Dify).
-  app.get('/openapi.json', guard, caller, (req, res) => scope.run(req.caller, () => res.json({
-    openapi: '3.1.0', info: { title: 'ToolOne', version: VERSION, description: '读写这台电脑上的文件并运行命令。' }, servers: [{ url: origin + (req.keyed || '') }],
+  const inSession = (req, fn) => scope.run(req.caller, () => withLanguage(config().aiLanguage, fn));
+  app.get('/openapi.json', guard, caller, (req, res) => inSession(req, () => res.json({
+    openapi: '3.1.0', info: { title: 'ToolOne', version: VERSION, description: ai('读写这台电脑上的文件并运行命令。', 'Read and write files and run commands on this computer.') }, servers: [{ url: origin + (req.keyed || '') }],
     components: { securitySchemes: { key: { type: 'http', scheme: 'bearer' } } }, security: [{ key: [] }],
-    paths: Object.fromEntries(available().slice(0, 30).map(t => ['/rest/' + t.name, { post: { operationId: t.name, summary: t.title, description: t.about.slice(0, 300), 'x-openai-isConsequential': t.hint?.readOnlyHint !== true,
-      requestBody: { required: true, content: { 'application/json': { schema: schema(t) } } }, responses: { 200: { description: '结果', content: { 'application/json': { schema: { type: 'object', properties: { ok: { type: 'boolean' }, text: { type: 'string' }, ...(t.output && { structuredContent: z.toJSONSchema(t.output) }) } } } } } } } }]))
+    paths: Object.fromEntries(available().slice(0, 30).map(t => ['/rest/' + t.name, { post: { operationId: t.name, summary: t.title, description: t.about.length <= 300 ? t.about : t.about.slice(0, 297).replace(/\s+\S*$/, '') + '…', 'x-openai-isConsequential': t.hint?.readOnlyHint !== true,
+      requestBody: { required: true, content: { 'application/json': { schema: schema(t) } } }, responses: { 200: { description: ai('结果', 'Result'), content: { 'application/json': { schema: { type: 'object', properties: { ok: { type: 'boolean' }, text: { type: 'string' }, ...(t.output && { structuredContent: z.toJSONSchema(t.output) }) } } } } } } } }]))
   })));
   app.post('/rest/:tool', guard, caller, express.json({ limit: '4mb' }), async (req, res) => {
-    const r = await scope.run(req.caller, () => available().some(t => t.name === req.params.tool) ? call(req.params.tool, req.body, req.caller.name) : { isError: true, content: [{ type: 'text', text: '没有这个工具。' }] });
+    const r = await inSession(req, () => available().some(t => t.name === req.params.tool) ? call(req.params.tool, req.body, req.caller.name) : { isError: true, content: [{ type: 'text', text: ai('没有这个工具。', 'Unknown tool.') }] });
     const images = r.content.filter(c => c.type === 'image').map(c => 'data:' + c.mimeType + ';base64,' + c.data);
     res.json({ ok: !r.isError, ...(r.structuredContent && { structuredContent: r.structuredContent }), text: r.content.filter(c => c.type === 'text').map(c => c.text).join('\n'), ...(images.length && { images }) });
   });
@@ -122,7 +124,7 @@ async function web() {
   const attention = () => {
     if (config().popup && !watching() && Date.now() - shown > 10_000) {
       shown = Date.now();
-      openPanel(c.panelPort).catch(() => {});
+      openPanelInBrowser(c.panelPort).catch(() => {});
     }
   };
   onAttention(attention);
@@ -139,7 +141,7 @@ async function web() {
     const ours = !ui.listening && await fetch('http://127.0.0.1:' + c.panelPort + '/ping', { signal: AbortSignal.timeout(2000) }).then(r => r.text()).catch(() => '');
     if (ours !== 'toolone') { console.error('端口 ' + c.panelPort + ' 或 ' + c.port + ' 被其他程序占用。可以在 ' + path.join(DATA, 'config.json') + ' 里修改。'); process.exit(1); }
     console.log(SERVER?'ToolOne 已经在运行。请通过 SSH 转发打开面板。':'ToolOne 已经在运行，正在打开控制面板。');
-    await openPanel(c.panelPort);
+    await openPanelInBrowser(c.panelPort);
     setTimeout(() => process.exit(0), 800);
     return;
   }
@@ -148,9 +150,9 @@ async function web() {
   startStorage();
   if(process.connected && process.env.TOOLONE_LOOP)process.send({port:c.panelPort},()=>process.disconnect());
   if(SERVER) console.log('ToolOne 已启动。\n  SSH 转发参数  -L 127.0.0.1:'+FORWARD_PORT+':127.0.0.1:'+c.panelPort+'\n  本机浏览器  http://127.0.0.1:'+FORWARD_PORT+'/\n  另开 SSH 终端，在安装目录运行 bash start.sh code 获取管理码。');
-  else console.log('ToolOne 已启动。\n  控制面板  http://127.0.0.1:' + c.panelPort + '\n  本机地址  ' + local + '/mcp\n请在面板右上角点击“退出 ToolOne”停止服务。关闭浏览器后的行为可在面板顶部设置。');
+  else console.log('ToolOne 已启动。\n  控制面板  http://127.0.0.1:' + c.panelPort + '\n  本机地址  ' + local + '/mcp\n请在面板右上角点击“退出 ToolOne”停止服务。关闭最后一个面板标签页后的行为可在面板顶部设置。');
   if (c.tunnel.auto && c.tunnel.kind !== 'none') try { net.start(c.tunnel.kind, c.port, c.tunnel.customUrl, c.tunnel.name); } catch (e) { console.error('[toolone]', e.message); }
-  if (process.argv.includes('--open')) openPanel(c.panelPort);
+  if (process.argv.includes('--open')) openPanelInBrowser(c.panelPort);
 }
 
 async function stdio() {
@@ -167,7 +169,7 @@ async function stdio() {
         const inbox = panel(0, null, undefined, token);
         ready = listen(inbox, 0).then(() => inbox.address().port);
       }
-      ready.then(port=>openPanel(port,token)).catch(()=>{ready=undefined;console.error('浏览器审批页启动失败。')});
+      ready.then(port=>openPanelInBrowser(port,token)).catch(()=>{ready=undefined;console.error('浏览器审批页启动失败。')});
     });
   }
   const server = mcpServer(() => server.getClientVersion()?.name || '本机程序');

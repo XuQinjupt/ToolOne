@@ -1,9 +1,10 @@
+import { ai } from './ai-language.mjs';
 // Path rules for the file tools. Commands are NOT confined by these rules.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { config, configuredRoots, scope, WIN, MAC, HOME, SAMPLE, DATA, UserError, mask, MASK } from './config.mjs';
+import { config, configuredRoots, scope, WIN, MAC, HOME, SAMPLE, DATA, UserError, mask, secretMask } from './config.mjs';
 
 const fold = p => {
   const value = path.normalize(p).replace(WIN ? /[\\/]+$/ : /\/+$/, '');
@@ -47,39 +48,39 @@ export const noisy = abs => [...SYSTEM, path.join(HOMEDIR, 'AppData')].some(p =>
 
 /** Reason this location is off limits, or '' when it is fine. */
 export function blocked(abs, write = false) {
-  if(process.env.TOOLONE_VAULT_KEY_FILE&&fold(path.resolve(abs))===fold(path.resolve(process.env.TOOLONE_VAULT_KEY_FILE)))return '凭据密钥文件不可访问';
+  if(process.env.TOOLONE_VAULT_KEY_FILE&&fold(path.resolve(abs))===fold(path.resolve(process.env.TOOLONE_VAULT_KEY_FILE)))return ai('凭据密钥文件不可访问', 'Credential key files are inaccessible');
   if (protectedPath(abs, DATA) || (protectedPath(abs, HOME) && !within(abs, SAMPLE)))
-    return 'ToolOne 自身的程序和数据';
-  if(process.platform==='linux' && /^\/(proc|sys|dev|run)(\/|$)/.test(abs))return '系统运行时目录';
+    return ai('ToolOne 自身的程序和数据', 'ToolOne program files and data');
+  if(process.platform==='linux' && /^\/(proc|sys|dev|run)(\/|$)/.test(abs))return ai('系统运行时目录', 'System runtime directory');
   if (config().unlocked) return ''; // The user opened the protected places.
   const p = fold(abs).toLowerCase().replaceAll('\\', '/');
-  if (SECRET.some(r => r.test(p))) return '可能存放密钥或登录凭据的位置';
+  if (SECRET.some(r => r.test(p))) return ai('可能存放密钥或登录凭据的位置', 'Potential secret or credential location');
   if(process.platform==='linux' && (/^\/etc\/(?:shadow|gshadow|ssh\/ssh_host_.*_key|ssl\/private)(?:$|\/)/.test(p) ||
-    /\/\.config\/(?:google-chrome|chromium|microsoft-edge)(?:$|\/)/.test(p)))return '可能存放密钥或登录凭据的位置';
-  if(process.platform==='linux' && write && /\/\.config\/(?:systemd|autostart)(?:$|\/)/.test(p))return '会自动运行的启动位置，只能读取';
-  if (write && /(^|\/)\.git(\/|$)/.test(p)) return 'Git 内部数据（请用 git 命令）';
-  if (write && SYSTEM.some(s => protectedPath(abs, s))) return '系统或程序目录，只能读取';
-  if (write && !WIN && (/\/library\/(?:launchagents|launchdaemons)(\/|$)/.test(p) || /\/(?:\.zshrc|\.zprofile|\.zshenv|\.zlogin|\.bashrc|\.bash_profile|\.profile|\.gitconfig|\.claude\/settings[^/]*\.json)$/.test(p))) return '会自动运行的启动位置，只能读取';
-  if (write && AUTORUN.test(p)) return '会自动运行的启动位置，只能读取';
+    /\/\.config\/(?:google-chrome|chromium|microsoft-edge)(?:$|\/)/.test(p)))return ai('可能存放密钥或登录凭据的位置', 'Potential secret or credential location');
+  if(process.platform==='linux' && write && /\/\.config\/(?:systemd|autostart)(?:$|\/)/.test(p))return ai('会自动运行的启动位置，只能读取', 'Automatic startup location, read-only');
+  if (write && /(^|\/)\.git(\/|$)/.test(p)) return ai('Git 内部数据（请用 git 命令）', 'Git internal data (use Git commands)');
+  if (write && SYSTEM.some(s => protectedPath(abs, s))) return ai('系统或程序目录，只能读取', 'System or program directory, read-only');
+  if (write && !WIN && (/\/library\/(?:launchagents|launchdaemons)(\/|$)/.test(p) || /\/(?:\.zshrc|\.zprofile|\.zshenv|\.zlogin|\.bashrc|\.bash_profile|\.profile|\.gitconfig|\.claude\/settings[^/]*\.json)$/.test(p))) return ai('会自动运行的启动位置，只能读取', 'Automatic startup location, read-only');
+  if (write && AUTORUN.test(p)) return ai('会自动运行的启动位置，只能读取', 'Automatic startup location, read-only');
   return '';
 }
 
 /** Validate a folder the user wants to share. Returns its real path. */
 export function checkRoot(folder) {
   if (typeof folder !== 'string' || !path.isAbsolute(folder) || /^[\\/]{2}/.test(folder))
-    throw new UserError('请选择本机磁盘上的文件夹。');
+    throw new UserError(ai('请选择本机磁盘上的文件夹。', 'Choose a local directory.'));
   let real;
-  try { real = fs.realpathSync.native(folder); } catch { throw new UserError('文件夹不存在或无法访问：' + folder); }
-  if (/^[\\/]{2}/.test(real) || !fs.statSync(real).isDirectory()) throw new UserError('请选择本机磁盘上的文件夹。');
+  try { real = fs.realpathSync.native(folder); } catch { throw new UserError(ai('文件夹不存在或无法访问：', 'Directory missing or inaccessible: ') + folder); }
+  if (/^[\\/]{2}/.test(real) || !fs.statSync(real).isDirectory()) throw new UserError(ai('请选择本机磁盘上的文件夹。', 'Choose a local directory.'));
   const home = os.homedir();
   const system = [...SYSTEM, path.join(home, MAC ? 'Library' : 'AppData')];
   const { unlocked } = config();
   if (!unlocked && system.some(s => within(real, s) && !within(real, os.tmpdir())))
-    throw new UserError('不能共享系统或程序目录。');
+    throw new UserError(ai('不能共享系统或程序目录。', 'Cannot share system or program directories.'));
   if (!unlocked && (within(home, real) || (process.env.SystemRoot && within(process.env.SystemRoot, real))))
-    throw new UserError('范围太大。请选择具体的项目文件夹，不要选整个系统盘或用户目录。');
+    throw new UserError(ai('范围太大。请选择具体的项目文件夹，不要选整个系统盘或用户目录。', 'Select a specific project folder, excluding entire system drives and home directories.'));
   const why = blocked(real);
-  if (why) throw new UserError('不能共享：' + why + '。');
+  if (why) throw new UserError(ai('不能共享：', 'Cannot share: ') + why + ai('。', '.'));
   return real;
 }
 
@@ -91,27 +92,28 @@ function realRoots() {
     if (fold(r) === fold(real) && !blocked(real) && fs.statSync(real).isDirectory()) out.push(real);
   } catch {}
   if (!out.length && config().allFiles) out.push(HOMEDIR);
-  if (!out.length) throw new UserError('还没有可用的共享文件夹。请在 ToolOne 控制面板里添加。');
+  if (!out.length) throw new UserError(ai('还没有可用的共享文件夹。请在 ToolOne 控制面板里添加。', 'No shared folders available. Add one in the ToolOne panel.'));
   return out;
 }
 export { realRoots as roots };
 
 const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u;
-const NO_LOCATION = '位置不可用';
+const NO_LOCATION = '位置不可用', EN_NO_LOCATION = 'Location unavailable';
+export const unavailableLabel = () => ai(NO_LOCATION, EN_NO_LOCATION);
 const ALIAS_PREFIX = 'toolone-root://';
 const ALIAS_ID = /^[a-f0-9]{32}$/;
 const RULE_ID = /^[a-z0-9_-]{1,48}$/i;
 const aliasKey = crypto.randomBytes(32);
 const pendingRootIds = new Map();
 const pathError = (code, message) => Object.assign(new UserError(message), { code });
-const unavailable = () => pathError('PATH_NOT_AVAILABLE', '该位置不可用，请重新查询已授权的共享目录。');
+const unavailable = () => pathError('PATH_NOT_AVAILABLE', ai('该位置不可用，请重新查询已授权的共享目录。', 'Location unavailable. Check the authorized shared folders again.'));
 const invalidWindowsSegment = segment => RESERVED.test(segment) || /[<>:"|?*]/.test(segment) || /[. ]$/.test(segment);
 
 function checkInput(input) {
-  if (typeof input !== 'string' || !input.trim()) throw new UserError('缺少路径。');
-  if (INVISIBLE.test(input)) throw new UserError('路径含有不可见字符。');
-  if (/^[\\/]{2}/.test(input)) throw new UserError('不支持网络路径或设备路径。');
-  if (/^[a-z]:(?![\\/])/i.test(input)) throw new UserError('请写完整路径，或使用相对路径。');
+  if (typeof input !== 'string' || !input.trim()) throw new UserError(ai('缺少路径。', 'Missing path.'));
+  if (INVISIBLE.test(input)) throw new UserError(ai('路径含有不可见字符。', 'Path contains invisible characters.'));
+  if (/^[\\/]{2}/.test(input)) throw new UserError(ai('不支持网络路径或设备路径。', 'Network and device paths are unsupported.'));
+  if (/^[a-z]:(?![\\/])/i.test(input)) throw new UserError(ai('请写完整路径，或使用相对路径。', 'Specify a full or relative path.'));
 }
 
 function checkedAbsolute(full, { write = false, noLink = false, anywhere = false, boundary } = {}, rootList) {
@@ -119,7 +121,7 @@ function checkedAbsolute(full, { write = false, noLink = false, anywhere = false
   if (WIN) {
     const tail = full.slice(path.parse(full).root.length);
     if (tail.split(/[\\/]/).some(segment => segment && invalidWindowsSegment(segment)))
-      throw new UserError('文件名在 Windows 上无效。');
+      throw new UserError(ai('文件名在 Windows 上无效。', 'Invalid Windows filename.'));
   }
   let base = full;
   const rest = [];
@@ -127,37 +129,37 @@ function checkedAbsolute(full, { write = false, noLink = false, anywhere = false
     let info;
     try { info = fs.lstatSync(base); }
     catch (e) {
-      if (!['ENOENT', 'ENOTDIR'].includes(e.code)) throw new UserError('无法访问路径：' + e.code);
+      if (!['ENOENT', 'ENOTDIR'].includes(e.code)) throw new UserError(ai('无法访问路径：', 'Cannot access path: ') + e.code);
     }
     if (info) {
-      if (noLink && base === full && info.isSymbolicLink()) throw new UserError('这是一个链接，出于安全不做移动、复制或删除。');
+      if (noLink && base === full && info.isSymbolicLink()) throw new UserError(ai('这是一个链接，出于安全不做移动、复制或删除。', 'Links cannot be moved, copied or deleted for safety.'));
       break;
     }
     const up = path.dirname(base);
-    if (up === base) throw new UserError('磁盘不存在。');
+    if (up === base) throw new UserError(ai('磁盘不存在。', 'Drive does not exist.'));
     rest.unshift(path.basename(base));
     base = up;
   }
   let real;
   try { real = path.join(fs.realpathSync.native(base), ...rest); }
-  catch { throw new UserError('路径经过失效的链接。'); }
-  if (/^[\\/]{2}/.test(real)) throw new UserError('不支持网络路径，包括映射成盘符的网络驱动器。');
+  catch { throw new UserError(ai('路径经过失效的链接。', 'Path crosses a broken link.')); }
+  if (/^[\\/]{2}/.test(real)) throw new UserError(ai('不支持网络路径，包括映射成盘符的网络驱动器。', 'Network paths including mapped drives are unsupported.'));
   const c = config();
   if (c.revoked || c.held || c.paused && scope.getStore()?.perm) throw unavailable();
   if (boundary && !within(real, boundary)) throw unavailable();
   const allowed = (anywhere && !c.folderOnly) || c.allFiles && !c.folderOnly;
   if (!allowed && !(rootList ?? realRoots()).some(root => within(real, root)))
-    throw pathError('PATH_NOT_AVAILABLE', c.folderOnly ? '路径不在共享文件夹内。请用户检查此连接的授权范围。'
-      : '路径不在共享文件夹内。请在 ToolOne 控制面板添加所需文件夹，或打开“全部文件”。');
+    throw pathError('PATH_NOT_AVAILABLE', c.folderOnly ? ai('路径不在共享文件夹内。请用户检查此连接的授权范围。', 'Path outside shared folders. Ask the user to check this connection\'s permissions.')
+      : ai('路径不在共享文件夹内。请在 ToolOne 控制面板添加所需文件夹，或打开“全部文件”。', 'Path outside shared folders. Add the folder in the ToolOne panel or enable access to all files.'));
   const why = blocked(real, write);
-  if (why) throw pathError('PATH_PROTECTED', '已拦截：' + why + '。');
+  if (why) throw pathError('PATH_PROTECTED', ai('已拦截：', 'Blocked: ') + why + ai('。', '.'));
   return real;
 }
 
 /** Recheck a canonical local path from an operation, a backup or a receipt. */
 export function resolveLocal(abs, options = {}) {
   checkInput(abs);
-  if (!path.isAbsolute(abs)) throw new UserError('内部路径必须是完整的本机路径。');
+  if (!path.isAbsolute(abs)) throw new UserError(ai('内部路径必须是完整的本机路径。', 'Internal paths must be absolute local paths.'));
   return checkedAbsolute(path.resolve(abs), options);
 }
 
@@ -242,7 +244,7 @@ function matchMapping(input, style, rules) {
     if (match || rules.some(rule => {
       const prefix = rule?.sourceStyle === style && mappingPrefix(rule);
       return prefix && normalized && startsWith(prefix, normalized.parts);
-    })) throw pathError('PATH_NOT_AVAILABLE', '映射路径含有无效分隔段。');
+    })) throw pathError('PATH_NOT_AVAILABLE', ai('映射路径含有无效分隔段。', 'Invalid segment in mapped path.'));
     return null;
   }
   if (!match) return null;
@@ -329,7 +331,7 @@ function parseAlias(input, rootList) {
 /** Resolve external input once, then apply the local path and permission rules. */
 export function resolve(input, options = {}) {
   checkInput(input);
-  if (input === NO_LOCATION) throw unavailable();
+  if (input === NO_LOCATION || input === EN_NO_LOCATION) throw unavailable();
   if (/^toolone-root:/i.test(input)) {
     const rootList = realRoots();
     const { full, boundary } = parseAlias(input, rootList);
@@ -341,7 +343,7 @@ export function resolve(input, options = {}) {
   if (style) {
     const match = matchMapping(input, style, config().pathMappings);
     if (match) return applyMapping(match, realRoots(), options);
-    if ((style === 'win32') !== WIN) throw pathError('PATH_MAPPING_MISSING', '没有匹配的外来路径映射。请在控制面板配置来源目录。');
+    if ((style === 'win32') !== WIN) throw pathError('PATH_MAPPING_MISSING', ai('没有匹配的外来路径映射。请在控制面板配置来源目录。', 'No matching foreign path mapping. Configure the source folder in the panel.'));
   }
   const expanded = input.replace(/^~(?=$|[\\/])/, () => HOMEDIR);
   const full = path.isAbsolute(expanded) ? path.resolve(expanded) : path.resolve(options.relativeTo ?? realRoots()[0], expanded);
@@ -353,21 +355,21 @@ export function label(abs, snapshot) {
   try {
     const roots = snapshot?.roots ?? realRoots();
     const i = roots.findIndex(root => within(abs, root));
-    if (i < 0) return NO_LOCATION;
+    if (i < 0) return unavailableLabel();
     const rel = path.relative(roots[i], abs);
-    if (INVISIBLE.test(rel) || fileMask(rel) !== rel) return NO_LOCATION;
+    if (INVISIBLE.test(rel) || fileMask(rel) !== rel) return unavailableLabel();
     if (i === 0) {
       const relative = WIN ? rel.replaceAll('\\', '/') : rel;
-      return relative === NO_LOCATION || /^(?:~(?:[\\/]|$)|[a-z]:|toolone-root:)/i.test(relative) ? './' + relative : relative || '.';
+      return relative === NO_LOCATION || relative === EN_NO_LOCATION || /^(?:~(?:[\\/]|$)|[a-z]:|toolone-root:)/i.test(relative) ? './' + relative : relative || '.';
     }
     const parts = rel ? rel.split(path.sep) : [];
-    if (parts.some(s => /[\\]/.test(s) || /%(?:25)*(?:2f|5c)/i.test(s) || /^(?:\.|%(?:25)*2e){1,2}$/i.test(s))) return NO_LOCATION;
+    if (parts.some(s => /[\\]/.test(s) || /%(?:25)*(?:2f|5c)/i.test(s) || /^(?:\.|%(?:25)*2e){1,2}$/i.test(s))) return unavailableLabel();
     const id = (snapshot ?? pathLabels(roots)).aliases[i];
     return ALIAS_PREFIX + id + (parts.length ? '/' + parts.map(encodeURIComponent).join('/') : '');
-  } catch { return NO_LOCATION; }
+  } catch { return unavailableLabel(); }
 }
 
-export const FILE_PATH_MASK = '[已隐藏本机路径]';
+export const FILE_PATH_MASK = '[已隐藏本机路径]', EN_PATH_MASK = '[local path hidden]';
 const escapeRE = value => value.replace(/[.*+?^$\u007b\u007d()|[\]\\]/g, '\\$&');
 const redactionPaths = () => [...new Set([
   HOME, DATA, HOMEDIR, path.join(HOMEDIR, 'AppData'), os.tmpdir(), ...configuredRoots()
@@ -385,7 +387,8 @@ export function fileMask(text) {
       ')(?=$|[\\\\\\\\/\\s"\'`<>),;\\]}:#?])', WIN ? 'giu' : 'gu') : null;
     cachePaths = cacheId;
   }
-  if (maskPrivatePaths) out = out.replace(maskPrivatePaths, FILE_PATH_MASK);
+  const MASK = secretMask();
+  if (maskPrivatePaths) out = out.replace(maskPrivatePaths, ai(FILE_PATH_MASK, EN_PATH_MASK));
   // Bearer headers, ToolOne connection tokens and credentials embedded in a
   // URL are always redacted. Other content obeys the user's masking preference.
   out = out.replace(/\bBearer[ \t]+[A-Za-z0-9._~+/=-]+/gi, 'Bearer ' + MASK)

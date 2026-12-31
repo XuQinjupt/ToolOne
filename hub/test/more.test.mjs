@@ -77,7 +77,7 @@ test('读取 PDF：显示页面并识别文字', async () => {
   let s = '%PDF-1.4\n'; const at = objs.map((o, i) => { const p = s.length; s += (i + 1) + ' 0 obj' + o + 'endobj\n'; return p; }); const x = s.length; s += 'xref\n0 7\n0000000000 65535 f \n' + at.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer<</Size 7/Root 1 0 R>>\nstartxref\n' + x + '\n%%EOF';
   fs.writeFileSync(path.join(root, 'd.pdf'), s); const r = await run('read_files', { files: [{ path: 'd.pdf', ocr: true }] }); assert.match(r, /共 2 页/); assert.match(r, /HELLO\s*12345/); assert.equal(r.match(/<image>/g).length, 2); fs.writeFileSync(path.join(root, 'e.pdf'), 'x'); assert.match(await run('read_files', { files: [{ path: 'e.pdf' }] }), /PDF 打不开/);
 });
-test('弹窗提问：等待、回答、取回', async () => {
+test('网页提问的等待、回答和取回', async () => {
   const s = await run('ask_user', { message: '请扫码', choices: ['扫好了', '不行'], wait: 0 }), j = /\[(j\w+)\]/.exec(s)[1]; assert.match(await run('ask_user', { message: '再问', wait: 0 }), /还没有得到回答/);
   reply([...questions.keys()][0], '扫好了：谢谢'); assert.match(await run('process', { action: 'read', job: j }), /用户回答：扫好了：谢谢/);
   saveConfig({ mode: 'readonly' }); assert.match(await run('ask_user', { message: '只读也能问', wait: 0 }), /运行中/); reply([...questions.keys()][0], null); saveConfig({ mode: 'auto' });

@@ -21,7 +21,7 @@ const rest = (key, tool, body) => fetch(O + '/rest/' + tool, { method: 'POST', h
 let token;
 before(async () => {
   if (skip) return;
-  setConfig({ mode: 'auto', port: P, panelPort: A, panelMode:'app' });
+  setConfig({ mode: 'auto', port: P, panelPort: A });
   const pcHome=path.join(base,'mock-client');
   fs.mkdirSync(path.join(pcHome,'.cursor'),{recursive:true});
   fs.writeFileSync(path.join(pcHome,'.cursor','mcp.json'),JSON.stringify({mcpServers:{'资料检索':{command:'node',args:['hidden-token-for-panel'],env:{X:'hidden-token-for-panel'}},'project-docs':{url:'https://example.org/mcp?key=hidden-token-for-panel'}}}));
@@ -47,6 +47,15 @@ test('八个页面都能打开，宽屏和手机宽度都不横向滚动', { ski
     for (const t of ['总览', '已连接', '权限', '功能', '插件', '凭据', '存储', '记录']) { await click(t, '#tabs'); await sleep(250); assert.equal(await js('return document.documentElement.scrollWidth<=innerWidth'), true, t + w); assert.equal(await js("return document.querySelectorAll('[data-page]:not([hidden])').length"), 1); await shot(t + w); }
   }
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+});
+test('功能页切换 AI 消息语言并保存到本机', { skip }, async () => {
+  await click('功能', '#tabs');
+  await until("return $('aiLanguage').offsetParent && $('aiLanguage').value === 'zh'");
+  for (const language of ['en', 'zh']) {
+    await js("const select=$('aiLanguage');select.value='" + language + "';select.dispatchEvent(new Event('change'))");
+    await until("return !$('aiLanguage').disabled && S.aiLanguage === '" + language + "'");
+    assert.equal(saved().aiLanguage, language);
+  }
 });
 test('存储页能提醒、取消清空、恢复原位和永久删除选中项',{skip},async()=>{
   const {manage}=await import('../files.mjs');
@@ -124,7 +133,7 @@ test('重要开关：取消就不变，同意才打开，还能关掉', { skip }
   }
   yes = false; await click('完全放行', '#modes'); await sleep(300); assert.equal(await js('return S.mode'), 'auto'); yes = true; await click('完全放行', '#modes'); await until("return S.mode==='full'"); await click('自动', '#modes'); await until("return S.mode==='auto'");
 });
-test('不再弹窗的开关和全部权限按钮', { skip }, async () => {
+test('网页命令审批开关和全部权限按钮', { skip }, async () => {
   await click('权限', '#tabs'); const id = 'askRisky', on = `document.getElementById('${id}')`; assert.equal(await js(`return ${on}.checked`), true);
   yes = false; await js(on + '.click()'); await sleep(300); assert.equal(await js('return S.mode'), 'auto'); assert.equal(await js(`return ${on}.checked`), true);
   yes = true; await js(on + '.click()'); await until("return S.mode==='full'"); assert.equal(await js(`return ${on}.checked`), false); assert.equal(await js('return S.everything'), false); await js(on + '.click()'); await until("return S.mode==='auto'");
@@ -286,9 +295,9 @@ test('Gemini 手动连接入口、生成、复制、隐藏和删除', {skip}, as
 });
 
 
-test('快速直连可取消、复制、隐藏和吊销，独立窗口入口已移除', {skip}, async()=>{
+test('快速直连可取消、复制、隐藏和吊销', {skip}, async()=>{
   await click('总览','#tabs');
-  assert.ok(await js("return !$('directPane').hidden&&$('directTarget').textContent.includes('本机')&&!$('browserNow')"));
+  assert.ok(await js("return !$('directPane').hidden&&$('directTarget').textContent.includes('本机')"));
   yes=false;
   await click('生成直连链接','#directPane');
   assert.ok(await js("return $('directOut').hidden&&!S.connections.length"));
@@ -305,12 +314,10 @@ test('快速直连可取消、复制、隐藏和吊销，独立窗口入口已�
   await until("return !S.connections.length");
   await click('功能','#tabs');
   assert.equal(await js("return $('panelAddress').textContent"),U+'/');
-  assert.ok(await js("return S.browserOnly&&!$('panelMode')&&!$('browserNow')&&!$('openNow')"));
-  assert.ok(!Object.hasOwn(saved(),'panelMode'));
 });
 test('兼容升级前的服务，提示重启且允许退出', {skip}, async()=>{
-  assert.ok(await js("const current=S;try{const old={...current,version:'3.1.0'};for(const k of ['platform','dataDir','oauthClients','registration','exitOnClose','browserOnly'])delete old[k]; draw(old);return !$('oldService').hidden&&$('oldHelp').textContent.includes('3.1.0')&&!$('upgrade').hidden&&$('geminiSetup').hidden&&$('tabs').children.length===8&&$('quit').closest('header')!==null;}finally{draw(current)}"));
-  assert.ok(await js("return $('oldService').hidden&&!$('geminiSetup').hidden"));
+  assert.ok(await js("const current=S;try{const old={...current,version:'3.1.0'};for(const k of ['platform','dataDir','oauthClients','registration','exitOnClose','trackTabs','aiLanguage'])delete old[k]; draw(old);return !$('oldService').hidden&&$('oldHelp').textContent.includes('3.1.0')&&!$('upgrade').hidden&&$('geminiSetup').hidden&&$('languageSettings').hidden&&$('closePref').hidden&&$('tabs').children.length===8&&$('quit').closest('header')!==null;}finally{draw(current)}"));
+  assert.ok(await js("return $('oldService').hidden&&!$('geminiSetup').hidden&&!$('languageSettings').hidden"));
   yes=false;
   await click('退出 ToolOne','header');
   assert.equal((await fetch(U+'/ping')).status,200);
@@ -319,18 +326,18 @@ test('兼容升级前的服务，提示重启且允许退出', {skip}, async()=>
 });
 test('关闭设置可以取消、保存，刷新后保留', {skip}, async()=>{
   yes=false;
-  await flip('关闭最后一个面板','header');
+  await flip('关闭最后一个面板标签页','header');
   assert.ok(await js("return !$('exitOnClose').checked"));
   yes=true;
-  await flip('关闭最后一个面板','header');
+  await flip('关闭最后一个面板标签页','header');
   await until("return S.exitOnClose&&$('closeHint').textContent.includes('5 秒')");
   assert.equal(saved().exitOnClose,true);
   await cdp('Page.reload');
   await sleep(600);
-  await until("return windowStream&&$('exitOnClose').checked");
+  await until("return tabStream&&$('exitOnClose').checked");
   await sleep(5100);
   assert.equal((await fetch(U+'/ping')).status,200);
-  await flip('关闭最后一个面板','header');
+  await flip('关闭最后一个面板标签页','header');
   await until("return !S.exitOnClose");
   assert.equal(saved().exitOnClose,false);
 });
@@ -351,7 +358,7 @@ test('无界面模式必须输入管理码，锁定页面后需重新登录', {s
     await shot('linux-login');
     await js("$('serverKey').value="+JSON.stringify(session.key)+";$('unlock').click()");
     await until("return document.querySelector('#modes button')&&S.headless");
-    assert.ok(await js("return $('closePref').hidden&&!$('browserNow')&&!$('pick').parentElement.hidden&&!$('lockServer').hidden"));
+    assert.ok(await js("return $('closePref').hidden&&!$('pick').parentElement.hidden&&!$('lockServer').hidden"));
     await click('谨慎','#modes');
     await until("return S.mode==='careful'");
     await click('权限','#tabs');
@@ -416,7 +423,7 @@ test('顶部退出后停止服务，面板显示退出结果', {skip}, async()=>
   for(const url of [U+'/ping',O+'/mcp'])await assert.rejects(fetch(url));
 });
 
-test('实际打开两个 Edge 面板，仅关闭最后一个时自动退出', {skip,timeout:30000}, async()=>{
+test('实际打开两个 Edge 面板标签页，仅关闭最后一个时自动退出', {skip,timeout:30000}, async()=>{
   setConfig({mode:'readonly',port:P,panelPort:A,exitOnClose:true});
   log='';
   child=spawn(process.execPath,[path.join(import.meta.dirname,'..','main.mjs')],{env:{...process.env,TOOLONE_STARTUP:base}});
@@ -425,7 +432,7 @@ test('实际打开两个 Edge 面板，仅关闭最后一个时自动退出', {s
   assert.ok(log.includes('已启动'));
   await cdp('Page.navigate',{url:U});
   await sleep(400);
-  await until("return windowStream&&$('exitOnClose').checked&&$('live').textContent.includes('运行中')");
+  await until("return tabStream&&$('exitOnClose').checked&&$('live').textContent.includes('运行中')");
   const {targetId}=await cdp('Target.createTarget',{url:U,background:true});
   let ready=false;
   for(let i=0;i<70&&!ready;i++){

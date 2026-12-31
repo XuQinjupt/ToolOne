@@ -1,8 +1,9 @@
+import { ai, withLanguage } from './ai-language.mjs';
 // Runs off the main thread so a slow regular expression can be stopped.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parentPort, workerData, isMainThread } from 'node:worker_threads';
-import { blocked, label, noisy, resolveLocal, fileMask } from './paths.mjs';
+import { blocked, label, noisy, resolveLocal, fileMask, unavailableLabel } from './paths.mjs';
 import { scope } from './config.mjs';
 import { decode, SKIP, clipText } from './files.mjs';
 
@@ -52,7 +53,7 @@ function search({ base, query, regex, glob, names, context, limit, matchCase, bu
     const rel = single ? path.basename(file) : path.relative(base, file).replaceAll('\\', '/');
     if (only && !only.test(glob.includes('/') ? rel : path.basename(file))) return;
     const safePath = label(file, labels);
-    if (safePath === '位置不可用') { skippedFiles++; return; }
+    if (safePath === unavailableLabel()) { skippedFiles++; return; }
     let doc;
     try {
       if (resolveLocal(file, { noLink: true }) !== file) { skippedFiles++; return; }
@@ -108,12 +109,12 @@ function search({ base, query, regex, glob, names, context, limit, matchCase, bu
     ...(reason && { reason }) };
 }
 
-if (!isMainThread && workerData?.search) {
+if (!isMainThread && workerData?.search) withLanguage(workerData.aiLanguage, () => {
   try {
     const data = scope.run({ perm: workerData.perm ? () => workerData.perm : undefined }, search, workerData.search);
     parentPort.postMessage({ data });
   } catch (e) {
-    parentPort.postMessage({ error: e instanceof SyntaxError ? '正则表达式无效。请检查表达式。' : '无法完成搜索。',
+    parentPort.postMessage({ error: e instanceof SyntaxError ? ai('正则表达式无效。请检查表达式。', 'Invalid regular expression. Check the pattern.') : ai('无法完成搜索。', 'Search failed.'),
       code: e instanceof SyntaxError ? 'INVALID_REGEX' : 'SEARCH_FAILED' });
   }
-}
+});

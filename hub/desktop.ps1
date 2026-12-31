@@ -125,7 +125,7 @@ public static class T1 {
   // ----- controls of a window, through Windows accessibility -----
   static Dictionary<string, AutomationElement> known = new Dictionary<string, AutomationElement>(); static int serial = 0;
   public static AutomationElement Get(string r) { AutomationElement e; return known.TryGetValue(r, out e) ? e : null; }
-  public static List<Item> Tree(IntPtr h, string query, int max) {
+  public static List<Item> Tree(IntPtr h, string query, int max, bool english) {
     CacheRequest c = new CacheRequest(); c.TreeScope = TreeScope.Element | TreeScope.Descendants; c.TreeFilter = Automation.ControlViewCondition;
     foreach (AutomationProperty p in new AutomationProperty[] { AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsEnabledProperty, AutomationElement.IsOffscreenProperty, AutomationElement.IsPasswordProperty, ValuePattern.ValueProperty, TogglePattern.ToggleStateProperty }) c.Add(p);
     c.Add(ValuePattern.Pattern); c.Add(TogglePattern.Pattern);
@@ -136,8 +136,8 @@ public static class T1 {
     foreach (AutomationElement e in all) {
       if (list.Count >= max) break;
       string type = e.Cached.ControlType.ProgrammaticName.Replace("ControlType.", ""), name = e.Cached.Name ?? "", value = null; object o;
-      if (e.TryGetCachedPattern(ValuePattern.Pattern, out o)) value = e.Cached.IsPassword ? "（密码框）" : ((ValuePattern)o).Cached.Value;
-      if (e.TryGetCachedPattern(TogglePattern.Pattern, out o)) value = ((TogglePattern)o).Cached.ToggleState == ToggleState.On ? "已选中" : "未选中";
+      if (e.TryGetCachedPattern(ValuePattern.Pattern, out o)) value = e.Cached.IsPassword ? (english ? "(password)" : "（密码框）") : ((ValuePattern)o).Cached.Value;
+      if (e.TryGetCachedPattern(TogglePattern.Pattern, out o)) value = ((TogglePattern)o).Cached.ToggleState == ToggleState.On ? (english ? "checked" : "已选中") : (english ? "unchecked" : "未选中");
       System.Windows.Rect b = e.Cached.BoundingRectangle;
       if (e.Cached.IsOffscreen || b.IsEmpty || b.Width < 1) continue;
       if (name.Length == 0 && String.IsNullOrEmpty(value) && (type == "Pane" || type == "Group" || type == "Custom" || type == "Image" || type == "Text" || type == "Separator" || type == "Thumb")) continue;
@@ -211,12 +211,16 @@ $VK = @{ ctrl=0x11; control=0x11; alt=0x12; shift=0x10; win=0x5B; enter=0x0D; re
 1..12 | ForEach-Object { $VK["f$_"] = 0x6F + $_ }
 
 # ToolOne's own windows ask the user for permission, so they are off limits.
+function Get-ToolOneMessage([string]$Chinese, [string]$English) {
+  if ($req.english) { return $English }
+  return $Chinese
+}
 function Test-Own($h) { [T1]::Title($h) -match 'ToolOne( ·| 控制面板|$)' }
-function Assert-Free($h) { if (Test-Own $h) { throw '不能操作 ToolOne 自己的窗口。' } }
+function Assert-Free($h) { if (Test-Own $h) { throw (Get-ToolOneMessage '不能操作 ToolOne 自己的窗口。' 'Cannot operate ToolOne windows.') } }
 function Get-Target($a) {
   if ($a.window) {
     $h = [IntPtr][long]$a.window
-    if (-not [T1]::IsWindow($h)) { throw '这个窗口已经不存在，请重新列出窗口。' }
+    if (-not [T1]::IsWindow($h)) { throw (Get-ToolOneMessage '这个窗口已经不存在，请重新列出窗口。' 'Window closed. List windows again.') }
     Assert-Free $h
     if ([T1]::IsIconic($h)) { [void][T1]::ShowWindow($h, 4); Start-Sleep -Milliseconds 250 }
     $r = New-Object T1+RECT; [void][T1]::GetWindowRect($h, [ref]$r)
@@ -224,7 +228,7 @@ function Get-Target($a) {
   } else {
     $all = @([Windows.Forms.Screen]::AllScreens | Sort-Object { -not $_.Primary })
     $n = [int]$a.screen; if ($n -lt 1) { $n = 1 }
-    if ($n -gt $all.Count) { throw "只有 $($all.Count) 个屏幕。" }
+    if ($n -gt $all.Count) { throw (Get-ToolOneMessage "只有 $($all.Count) 个屏幕。" "Only $($all.Count) screens available.") }
     $b = $all[$n - 1].Bounds; $t = @{ h=[IntPtr]::Zero; x=$b.X; y=$b.Y; w=$b.Width; hh=$b.Height }
   }
   $t.s = [Math]::Min(1.0, $MAX / [Math]::Max($t.w, $t.hh)); $t
@@ -240,16 +244,16 @@ function Get-Shot($t) {
 }
 function To-Screen($t, $x, $y) {
   $px = [int]($t.x + $x / $t.s); $py = [int]($t.y + $y / $t.s)
-  if ($px -lt $t.x -or $py -lt $t.y -or $px -gt $t.x + $t.w -or $py -gt $t.y + $t.hh) { throw '坐标超出了窗口或屏幕。' }
+  if ($px -lt $t.x -or $py -lt $t.y -or $px -gt $t.x + $t.w -or $py -gt $t.y + $t.hh) { throw (Get-ToolOneMessage '坐标超出了窗口或屏幕。' 'Coordinates outside the window or screen.') }
   $px; $py
 }
-function Set-Front($t) { if ($t.h -ne [IntPtr]::Zero -and -not [T1]::Focus($t.h)) { throw '无法把这个窗口切到最前面，可能被系统或其他程序占用。' } }
+function Set-Front($t) { if ($t.h -ne [IntPtr]::Zero -and -not [T1]::Focus($t.h)) { throw (Get-ToolOneMessage '无法把这个窗口切到最前面，可能被系统或其他程序占用。' 'Could not bring the window to the foreground.') } }
 # The point must really belong to the window, not to something lying on top of it.
 function Assert-Point($t, $x, $y) {
   $r = [T1]::RootAt($x, $y); Assert-Free $r
   if ($t.h -ne [IntPtr]::Zero -and $r -ne $t.h) {
     $p1 = 0; $p2 = 0; [void][T1]::GetWindowThreadProcessId($r, [ref]$p1); [void][T1]::GetWindowThreadProcessId($t.h, [ref]$p2)
-    if ($p1 -ne $p2) { throw "这个位置被另一个窗口挡住了：$([T1]::Title($r))" }
+    if ($p1 -ne $p2) { throw (Get-ToolOneMessage "这个位置被另一个窗口挡住了：$([T1]::Title($r))" "Another window covers this location: $([T1]::Title($r))") }
   }
 }
 $asTask = @([WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 })
@@ -259,7 +263,7 @@ function Wait-Op($op, $type) { $k = $asOp.MakeGenericMethod($type).Invoke($null,
 function Get-Text($bmp) {
   $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]; $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType=WindowsRuntime]; $null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType=WindowsRuntime]
   if (-not $script:ocr) { $script:ocr = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages() }
-  if (-not $script:ocr) { throw 'Windows 没有安装文字识别语言包。可在 Windows 设置 → 时间和语言 → 语言里添加。' }
+  if (-not $script:ocr) { throw (Get-ToolOneMessage 'Windows 没有安装文字识别语言包。可在 Windows 设置 → 时间和语言 → 语言里添加。' 'Install an OCR language pack in Windows language settings.') }
   # Small interface text is read far better at twice the size.
   $k = [Math]::Min(2.0, [Windows.Media.Ocr.OcrEngine]::MaxImageDimension / [Math]::Max($bmp.Width, $bmp.Height)); if ([Math]::Max($bmp.Width, $bmp.Height) -gt 2600) { $k = [Math]::Min(1.0, $k) }
   $big = [T1]::Scale($bmp, $k); $ms = New-Object IO.MemoryStream; $big.Save($ms, [Drawing.Imaging.ImageFormat]::Bmp); $big.Dispose()
@@ -285,35 +289,35 @@ function Invoke-Request($a) {
       $r = @{ w=$o.Width; h=$o.Height; data=[T1]::Jpeg($o, 80) }; $o.Dispose(); return $r
     }
     'controls' {
-      if (-not $a.window) { throw '需要 window。' }
+      if (-not $a.window) { throw (Get-ToolOneMessage '需要 window。' 'window is required.') }
       $t = Get-Target $a
-      return @{ list=@([T1]::Tree($t.h, [string]$a.query, 300) | ForEach-Object { @{ r=$_.r; type=$_.type; name=$_.name; value=$_.value; off=$_.off; x=[int](($_.x + $_.w / 2 - $t.x) * $t.s); y=[int](($_.y + $_.h / 2 - $t.y) * $t.s) } }) }
+      return @{ list=@([T1]::Tree($t.h, [string]$a.query, 300, [bool]$a.english) | ForEach-Object { @{ r=$_.r; type=$_.type; name=$_.name; value=$_.value; off=$_.off; x=[int](($_.x + $_.w / 2 - $t.x) * $t.s); y=[int](($_.y + $_.h / 2 - $t.y) * $t.s) } }) }
     }
     'focus' { $t = Get-Target $a; Set-Front $t; return @{ ok=1 } }
     { $_ -in 'click', 'set_text' } {
       if ($a.ref) {
-        $e = [T1]::Get($a.ref); if (-not $e) { throw '这个控件编号已失效，请重新用 controls 查看。' }
-        try { $o = [T1]::Owner($e) } catch { throw '这个控件已经不存在，请重新用 controls 查看。' }
+        $e = [T1]::Get($a.ref); if (-not $e) { throw (Get-ToolOneMessage '这个控件编号已失效，请重新用 controls 查看。' 'Control reference expired. Run controls again.') }
+        try { $o = [T1]::Owner($e) } catch { throw (Get-ToolOneMessage '这个控件已经不存在，请重新用 controls 查看。' 'Control no longer exists. Run controls again.') }
         Assert-Free $o
-        if ($a.do -eq 'set_text' -and [T1]::SetValue($e, [string]$a.text)) { return @{ how='直接填入' } }
-        if ($a.do -eq 'click' -and $a.button -eq 'left' -and $a.count -eq 1 -and [T1]::Act($e)) { return @{ how='控件自带动作，没有移动鼠标' } }
+        if ($a.do -eq 'set_text' -and [T1]::SetValue($e, [string]$a.text)) { return @{ how=(Get-ToolOneMessage '直接填入' 'direct input') } }
+        if ($a.do -eq 'click' -and $a.button -eq 'left' -and $a.count -eq 1 -and [T1]::Act($e)) { return @{ how=(Get-ToolOneMessage '控件自带动作，没有移动鼠标' 'native control action without moving the pointer') } }
         $b = $e.Current.BoundingRectangle; $t = @{ h=$o }; Set-Front $t; $p = @([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))
       } else {
-        if ($null -eq $a.x -or $null -eq $a.y) { throw '需要 ref，或 x 和 y。' }
+        if ($null -eq $a.x -or $null -eq $a.y) { throw (Get-ToolOneMessage '需要 ref，或 x 和 y。' 'Provide ref or both x and y.') }
         $t = Get-Target $a; Set-Front $t; $p = To-Screen $t $a.x $a.y
       }
       Assert-Point $t $p[0] $p[1]
       [T1]::Click($p[0], $p[1], [string]$a.button, [int]$a.count)
       if ($a.do -eq 'set_text') { Start-Sleep -Milliseconds 120; Assert-Free ([T1]::GetForegroundWindow()); [T1]::Keys(@(0x11, 0x41)); [T1]::Text([string]$a.text) }
-      return @{ how='鼠标' }
+      return @{ how=(Get-ToolOneMessage '鼠标' 'mouse') }
     }
     { $_ -in 'type', 'key' } {
-      if (-not $a.window) { throw '需要 window，避免打到别的程序里。' }
+      if (-not $a.window) { throw (Get-ToolOneMessage '需要 window，避免打到别的程序里。' 'Provide window to avoid typing into another application.') }
       $t = Get-Target $a; Set-Front $t
       if ($a.do -eq 'type') { [T1]::Text([string]$a.text); return @{ ok=1 } }
       foreach ($combo in ([string]$a.keys).ToLower() -split '\s+') {
-        $codes = @(foreach ($k in ($combo -split '\+(?!$)')) { if ($VK.ContainsKey($k)) { $VK[$k] } elseif ($k -match '^[a-z0-9]$') { [int][char]$k.ToUpper() } else { throw "不认识的按键：$k" } })
-        if ($codes -contains 0x5B) { throw '不支持 Win 键组合。' }
+        $codes = @(foreach ($k in ($combo -split '\+(?!$)')) { if ($VK.ContainsKey($k)) { $VK[$k] } elseif ($k -match '^[a-z0-9]$') { [int][char]$k.ToUpper() } else { throw (Get-ToolOneMessage "不认识的按键：$k" "Unknown key: $k") } })
+        if ($codes -contains 0x5B) { throw (Get-ToolOneMessage '不支持 Win 键组合。' 'Windows key combinations are unsupported.') }
         if ([T1]::GetForegroundWindow() -ne $t.h) { Assert-Free ([T1]::GetForegroundWindow()) }
         [T1]::Keys($codes); Start-Sleep -Milliseconds 60
       }
@@ -352,7 +356,7 @@ function Invoke-Request($a) {
     'pdf' {
       $null = [Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType=WindowsRuntime]; $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]; $null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType=WindowsRuntime]
       $f = Wait-Op ([Windows.Storage.StorageFile]::GetFileFromPathAsync($a.file)) ([Windows.Storage.StorageFile])
-      try { $d = Wait-Op ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($f)) ([Windows.Data.Pdf.PdfDocument]) } catch { throw 'PDF 打不开，可能有密码或已损坏。' }
+      try { $d = Wait-Op ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($f)) ([Windows.Data.Pdf.PdfDocument]) } catch { throw (Get-ToolOneMessage 'PDF 打不开，可能有密码或已损坏。' 'Cannot open PDF. It may be encrypted or damaged.') }
       $out = @(); $size = 0; $last = [Math]::Min([int]$a.to, [int]$d.PageCount)
       for ($n = [int]$a.from; $n -le $last -and $size -lt 4e6; $n++) {
         $p = $d.GetPage($n - 1); $o = New-Object Windows.Data.Pdf.PdfPageRenderOptions; $k = 1500 / [Math]::Max($p.Size.Width, $p.Size.Height); $o.DestinationWidth = [uint32]($p.Size.Width * $k); $o.DestinationHeight = [uint32]($p.Size.Height * $k)
@@ -364,7 +368,7 @@ function Invoke-Request($a) {
       return @{ pages=[int]$d.PageCount; list=$out }
     }
   }
-  throw "未知操作：$($a.do)"
+  throw (Get-ToolOneMessage "未知操作：$($a.do)" "Unknown action: $($a.do)")
 }
 while ($null -ne ($line = $stdin.ReadLine())) {
   $req = $line | ConvertFrom-Json

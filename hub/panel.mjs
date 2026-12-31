@@ -112,7 +112,7 @@ export function publishPanelSession(port) {
   });
 }
 // Launch only the default browser, always at this process's own loopback listener.
-export async function openPanel(port, inbox = '') {
+export async function openPanelInBrowser(port, inbox = '') {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new UserError('面板端口无效。');
   if (SERVER || process.env.TOOLONE_NO_DIALOG) return 'disabled';
   if(inbox&&!/^[\w-]{32}$/.test(inbox))throw new Error('审批链接无效。');
@@ -182,7 +182,7 @@ function mappingDraft(draft, descriptors) {
 }
 function snapshot(port) {
   const c = config(), descriptors = mappingRoots();
-  return { version: VERSION, headless: SERVER, browserOnly: true, exitOnClose: c.exitOnClose === true, mode: c.mode, modes: MODES, paused: c.paused, allFiles: c.allFiles, unlocked: c.unlocked, mask: c.mask, confirmFiles:!!c.confirmFiles, askRisky: c.mode !== 'full', everything: c.mode === 'full' && c.allFiles && c.unlocked, groups: c.groups, platform: process.platform, dataDir: DATA, groupInfo: Object.fromEntries(Object.entries(GROUPS).filter(([k]) => (WIN && !SERVER) || k !== 'desktop')),
+  return { version: VERSION, headless: SERVER, trackTabs: !SERVER, exitOnClose: c.exitOnClose === true, aiLanguage: c.aiLanguage, mode: c.mode, modes: MODES, paused: c.paused, allFiles: c.allFiles, unlocked: c.unlocked, mask: c.mask, confirmFiles:!!c.confirmFiles, askRisky: c.mode !== 'full', everything: c.mode === 'full' && c.allFiles && c.unlocked, groups: c.groups, platform: process.platform, dataDir: DATA, groupInfo: Object.fromEntries(Object.entries(GROUPS).filter(([k]) => (WIN && !SERVER) || k !== 'desktop')),
     newMode: c.newMode, popup: c.popup, awake: c.awake, origins: c.origins, wrapped: !!process.env.TOOLONE_LOOP, ...local, pluginScanFolders: scanFolders(), plugins: pluginState(), remotePlugins:remotePlugins(), presets: Object.entries(PRESETS).filter(([n]) => !Object.hasOwn(c.plugins, n)).map(([name, p]) => ({ name, title: p.title })),
     turn: turn.until > Date.now() ? turn.name : '', attempts: attempts.map(({ at, service, host, ip, result }) => ({ at, service, host, ip, result })),
     questions: [...questions.values()].map(({ finish, owner, ...q }) => q), roots: c.roots.map(r => ({ path: r, ok: fs.existsSync(r) })),
@@ -214,6 +214,11 @@ const actions = {
     if(!origin&&['replace','token'].includes(o.action))throw new UserError('请使用本机或 SSH 转发面板修改密钥。');
     await manageCredential(o);
     return {message:({token:o.values===null?'令牌已清除，授权已取消。':'令牌已加密保存，请检测连接并设置权限。',account:'已建立独立账号，请登录。',replace:'凭据已更新，请重新检测和授权。',info:'已核对凭据。',refresh:'续期成功。',revoke:'服务已接受撤销请求，已退出本机登录。'})[o.action]};
+  },
+  aiLanguage: ({ language }) => {
+    if (!['zh', 'en'].includes(language)) throw new UserError('仅支持简体中文和英语。');
+    saveConfig({ aiLanguage: language });
+    return { message: '已保存。请刷新连接器或重新连接助手以更新缓存的说明。' };
   },
   mode: ({ mode }) => { if (!Object.hasOwn(MODES, mode)) throw new UserError('未知模式。'); resetApprovals(); saveConfig({ mode }); if (mode === 'readonly') { stopAll(); closeAll(); closePlugins(); } },
   pause: ({ paused }) => { saveConfig({ paused: !!paused }); if (paused) { resetApprovals(); stopAll(); closeAll(); closePlugins(); } },
@@ -330,19 +335,18 @@ export function panel(port, mcpPort, stopApp, inboxKey) {
     refresh();
     setInterval(() => { if (watching()) { probe(); refresh(); } }, 30_000).unref();
   }
-  // One authenticated stream per open control panel. A refresh reconnects
-  // during the grace period. Background timers can be throttled, so polling
-  // timeouts cannot reliably distinguish a minimized panel from a closed one.
-  const windows = new Set();
+  // Each authenticated browser tab holds one stream. Allow time for a refresh
+  // to reconnect, even when the browser throttles timers in background tabs.
+  const panelTabs = new Set();
   let exitTimer;
-  function attachWindow(res) {
+  function attachPanelTab(res) {
     clearTimeout(exitTimer);
-    windows.add(res);
+    panelTabs.add(res);
     res.once('close', () => {
-      windows.delete(res);
-      if (!windows.size && config().exitOnClose === true) {
+      panelTabs.delete(res);
+      if (!panelTabs.size && config().exitOnClose === true) {
         exitTimer = setTimeout(() => {
-          if (!windows.size && config().exitOnClose === true) stopApp(0);
+          if (!panelTabs.size && config().exitOnClose === true) stopApp(0);
         }, 5000);
         exitTimer.unref();
       }
@@ -383,7 +387,7 @@ export function panel(port, mcpPort, stopApp, inboxKey) {
     }
     if (req.headers['x-toolone'] !== (inbox?inboxKey:KEY)) return send(401, '{"error":"页面已过期，请刷新。"}');
     try {
-      if (!inbox && req.method === 'GET' && req.url === '/api/window') return attachWindow(res);
+      if (!inbox && req.method === 'GET' && req.url === '/api/panel-tab') return attachPanelTab(res);
       seen = Date.now();
       if (req.method === 'GET' && req.url === '/api/state') return send(200, JSON.stringify(readState()));
       const name = req.url.replace('/api/', '');
