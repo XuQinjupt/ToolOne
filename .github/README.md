@@ -4,11 +4,19 @@
 
 你可以让助手先读一个项目，找出测试失败的原因。等你看过修改方案，再开放写入，逐次批准改动。也可以把 ToolOne 放在没有桌面的 Linux 服务器上，从自己电脑的浏览器管理它。
 
-[下载便携包](https://github.com/XuQinjupt/ToolOne/releases/download/v3.3.0-rc.10/ToolOne-3.3.0-rc.10-portable.zip) · [查看发布说明与校验文件](https://github.com/XuQinjupt/ToolOne/releases/tag/v3.3.0-rc.10) · [完整使用手册](https://github.com/XuQinjupt/ToolOne/blob/main/README.md)
+[下载便携包](https://github.com/XuQinjupt/ToolOne/releases/download/v3.3.0-rc.11/ToolOne-3.3.0-rc.11-portable.zip) · [查看发布说明与校验文件](https://github.com/XuQinjupt/ToolOne/releases/tag/v3.3.0-rc.11) · [完整使用手册](https://github.com/XuQinjupt/ToolOne/blob/main/README.md)
 
-> **3.3.0-rc.10 是预发布版。** 需要 Node.js 22.12.0 或更高版本和 npm。全新安装默认只读，只共享示例工作区，公网和外部插件调用均关闭。
+> **3.3.0-rc.11 是预发布版。** 需要 Node.js 22.12.0 或更高版本和 npm。全新安装默认只读，只共享示例工作区，公网和外部插件调用均关闭。
 
-**main 分支新增 AI 消息语言选择。** 在浏览器面板的「功能 → AI 消息语言」选择 English 或简体中文，然后刷新连接器或重新连接助手。新安装默认英语，旧配置保留中文。文件内容和命令输出保持原文。
+### 界面语言 / Display language
+
+使用面板顶部的地球图标选择 **简体中文、繁體中文、English、日本語、한국어、Español、Français、Deutsch**。首次打开默认简体中文。选择后立即切换，浏览器按面板地址保存偏好。若浏览器禁用了本地存储，选择仅在当前页面生效。登录服务器前也可以切换。
+
+Use the globe menu at the top of the panel. Your choice is saved in this browser for the current panel address. Changing it leaves the AI message language, file contents, commands and permission settings unchanged.
+
+语言包随程序提供，显示面板无需联网翻译。文件名、用户输入、命令输出、插件原文、历史记录和部分系统诊断信息可能保留原语言。
+
+**AI 消息语言** 在浏览器面板的「功能 → AI 消息语言」选择 English 或简体中文，然后刷新连接器或重新连接助手。新安装默认英语，旧配置保留中文。文件内容和命令输出保持原文。
 
 ## 它怎样工作
 

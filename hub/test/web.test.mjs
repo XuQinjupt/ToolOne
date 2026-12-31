@@ -22,6 +22,40 @@ before(async () => {
 });
 after(() => child.kill());
 
+test('面板只提供内置语言包，语言包不含会话信息，也不更改 AI 语言', async () => {
+  const before = (await panel('state')).aiLanguage;
+  const html = await (await fetch(U)).text();
+  const picker = html.match(/<select id="panelLanguage"[^>]*>([\s\S]*?)<\/select>/)[1];
+  const locales = Array.from(picker.matchAll(/value="([a-zA-Z-]+)"/g),m=>m[1]);
+  assert.deepEqual(locales,['zh-CN','zh-TW','en','ja','ko','es','fr','de']);
+  let keys;
+  for (const locale of locales.slice(1)) {
+    const response = await fetch(U+'/panel-languages/'+locale+'.json');
+    assert.equal(response.status,200);
+    assert.match(response.headers.get('content-type'),/^application\/json/);
+    const text = await response.text();
+    assert.ok(!text.includes(key));
+    const messages = JSON.parse(text);
+    const all = Object.keys(messages).sort();
+    keys ??= all;
+    assert.deepEqual(all,keys,locale);
+    for (const name of ['界面语言','总览','插件管理','权限','一键添加','凭据管理中心','存储管理','确认永久清理','AI 消息语言']) {
+      assert.ok(messages[name]?.trim(),locale+' '+name);
+    }
+    for (const [source,translation] of Object.entries(messages)) {
+      assert.equal(typeof translation,'string',source);
+      assert.ok(translation.trim(),locale+' '+source);
+    }
+  }
+  for (const bad of ['../package.json','other.json','en.json?path=config','%2e%2e%2fpackage.json']) {
+    const r = await fetch(U+'/panel-languages/'+bad);
+    assert.ok([401,403,404].includes(r.status));
+  }
+  assert.equal((await fetch(U+'/panel-languages/en.json',{headers:{origin:'https://other.invalid'}})).status,403);
+  assert.equal((await panel('state')).aiLanguage,before);
+});
+
+
 function oauth(redirect = 'https://claude.ai/api/mcp/auth_callback') {
   const s = {};
   return { s, redirectUrl: redirect, clientMetadata: { client_name: 'Claude', redirect_uris: [redirect], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' },

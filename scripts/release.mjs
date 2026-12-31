@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 const root = fs.realpathSync.native(path.join(import.meta.dirname, '..'));
 const dist = path.join(root, 'dist');
 const runtime = [
+  ...['zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'].map(locale => 'hub/panel-languages/' + locale + '.json'),
   'README.md', '启动.cmd', 'start.command', 'start.sh', 'scripts/server.mjs', 'scripts/launch.mjs', 'scripts/prepare.mjs',
   ...['ai-language', 'agents', 'auth', 'batch', 'images', 'image-worker', 'job-output', 'descendants', 'browser', 'config', 'desktop', 'files', 'health', 'jobs',
     'storage', 'main', 'office', 'panel', 'paths', 'plugins', 'vault','plugin-oauth', 'plugin-sources', 'plugin-inventory', 'risk', 'search-worker', 'system',
@@ -42,6 +43,15 @@ assert.equal(pkg.version, lock.packages[''].version);
 assert.deepEqual(pkg.dependencies, lock.packages[''].dependencies);
 for (const [key, info] of Object.entries(lock.packages)) if (key) {
   assert.ok(info.integrity && info.resolved?.startsWith('https://registry.npmjs.org/'), key);
+}
+// Reject missing translations before packaging either archive.
+let panelKeys;
+for (const [rel, raw] of files) if (rel.startsWith('hub/panel-languages/')) {
+  const messages = JSON.parse(raw);
+  assert.ok(messages['界面语言'] && messages['总览'], rel);
+  panelKeys ??= Object.keys(messages).sort();
+  assert.deepEqual(Object.keys(messages).sort(), panelKeys, rel);
+  assert.ok(Object.values(messages).every(t => typeof t === 'string' && t.trim()), rel);
 }
 const name = 'ToolOne-' + pkg.version;
 fs.mkdirSync(dist, { recursive: true });

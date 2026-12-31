@@ -1,6 +1,6 @@
 {
   "name": "toolone-hub",
-  "version": "3.3.0-rc.10",
+  "version": "3.3.0-rc.11",
   "private": true,
   "type": "module",
   "description": "ToolOne local MCP server for Windows, macOS and headless Linux",

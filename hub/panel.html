@@ -91,6 +91,33 @@ body.inbox header,body.inbox main>:not(#asks,#qs,#inboxStatus){display:none!impo
 #serverLogin h1{margin-bottom:12px}
 #serverLogin p:last-child{margin:14px 0 0}
 body:has(#serverLogin:not([hidden]))>:not(#serverLogin){display:none}
+#languagePicker{display:inline-flex;align-items:center;position:relative;max-width:100%;color:var(--go);flex-shrink:0}
+#languagePicker svg{position:absolute;left:10px;pointer-events:none}
+#panelLanguage{padding-left:33px;color:var(--ink);max-width:100%}
+#serverLogin #languagePicker,#inboxStatus #languagePicker{margin-bottom:12px}
+body{overflow-wrap:anywhere}
+button,select,nav,.bar>*,.navrow>*{max-width:100%}
+.seg{min-width:0;flex-wrap:wrap}
+.seg button{flex:1 1 auto;min-width:0}
+@media(max-width:620px){
+  header{position:static}
+  .bar{gap:8px}
+  #live{order:1;flex-basis:100%}
+  #modes{order:2;flex-basis:100%}
+  #modes button{padding:6px 8px;font-size:13px}
+  #pause,#lockServer,#quit,#jumpPairs{order:3}
+  .row{flex-wrap:wrap}
+  .row .t{flex-basis:190px}
+  .url input[type=text]{flex-basis:155px}
+  #closePref,#closeHint{margin-right:16px;max-width:calc(100% - 32px)}
+  #closePref input{flex:none}
+}
+@media(min-width:621px){#languagePicker{margin-right:4px}}
+@media(max-width:860px){
+  .navrow nav{overflow:visible;flex-wrap:wrap;gap:2px 4px}
+  .navrow nav button{padding:6px 8px;font-size:13px}
+  #panelAddress{flex-basis:175px}
+}
 </style>
 </head>
 <body>
@@ -106,6 +133,19 @@ body:has(#serverLogin:not([hidden]))>:not(#serverLogin){display:none}
 <header>
   <div class="bar"><h1>ToolOne</h1><span id="live" role="status"></span>
     <button id="jumpPairs" hidden>查看配对码</button><span class="grow"></span>
+    <label id="languagePicker" title="界面语言保存在此浏览器，不影响 AI 消息语言。">
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19"/></svg>
+      <select id="panelLanguage" aria-label="界面语言">
+        <option lang="zh-CN" value="zh-CN">简体中文</option>
+        <option lang="zh-TW" value="zh-TW">繁體中文</option>
+        <option lang="en" value="en">English</option>
+        <option lang="ja" value="ja">日本語</option>
+        <option lang="ko" value="ko">한국어</option>
+        <option lang="es" value="es">Español</option>
+        <option lang="fr" value="fr">Français</option>
+        <option lang="de" value="de">Deutsch</option>
+      </select>
+    </label>
     <div class="seg" id="modes" role="group" aria-label="权限模式"></div><button id="pause" class="danger"></button>
     <button id="lockServer" hidden>锁定面板</button>
     <button id="quit" class="danger">退出 ToolOne</button></div>
@@ -368,35 +408,132 @@ let KEY='__KEY__';
 const inbox='__INBOX__'==='yes';
 const privatePanel=location.hostname.endsWith('.ts.net');
 const headless=!inbox&&!KEY,$=id=>document.getElementById(id);
-const HELP={readonly:'只读：可以查看和搜索，不能改文件或运行命令。',careful:'谨慎：改文件自动执行（可撤销），每条命令都要你确认。浏览器和桌面只能看，不能操作。',auto:'自动：改文件和普通命令直接执行。删除、推送、改系统设置这类有风险的命令仍会问你，但识别不可能完全，请只处理可信的项目。',full:'完全放行：所有命令都直接执行，包括删除、推送和改系统设置，不再询问。命令造成的损失无法撤销，建议只在你盯着的时候短时间使用。'};
-const TOOL_ERR='连接不上 ToolOne，请重新运行启动脚本。',TABS={home:'总览',clients:'已连接',access:'权限',tools:'功能',plugins:'插件',credentials:'凭据',storage:'存储',logs:'记录'};
-const WARN={
+// Translate only the trusted panel template and explicit UI messages. Never
+// scan rendered requests, answers, filenames or other user-provided data.
+const languageKey = 'toolone.panel.language';
+const languageSelect = $('panelLanguage');
+const languagePicker = $('languagePicker');
+let uiLocale = 'zh-CN', messages = {};
+function ui(source) {
+  return Object.hasOwn(messages, source) ? messages[source] : source;
+}
+function uiLabels(labels) {
+  const result = {};
+  for (const [key, source] of Object.entries(labels)) {
+    Object.defineProperty(result, key, {enumerable:true, get:() => ui(source)});
+  }
+  return result;
+}
+const staticLabels = [];
+const templateNodes = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
+while (templateNodes.nextNode()) {
+  const node = templateNodes.currentNode;
+  if (node.parentElement.closest('script,style,code,#panelLanguage') || !/\p{Script=Han}/u.test(node.data)) continue;
+  const original = node.data, key = original.trim();
+  staticLabels.push(() => { if (node.isConnected) node.data = original.replace(key, () => ui(key)); });
+}
+for (const node of document.querySelectorAll('[title],[aria-label],[placeholder]')) {
+  for (const attr of ['title','aria-label','placeholder']) {
+    const key = node.getAttribute(attr);
+    if (key && /\p{Script=Han}/u.test(key)) staticLabels.push(() => node.setAttribute(attr, ui(key)));
+  }
+}
+// Only match complete, known service messages with numeric arguments.
+const countedMessages = [
+  ['扫描完成，发现 ', ' 项。未运行任何插件。'], ['检测完成，共找到 ', ' 个工具。'],
+  ['连接断开，', ' 秒后重试。'], ['配对码输错 ', ' 次'], ['返回 ', '，不正常']
+];
+function uiMessage(source) {
+  if (!source || typeof source !== 'string' || uiLocale === 'zh-CN') return source;
+  if (Object.hasOwn(messages, source)) return messages[source];
+  for (const [left,right] of countedMessages) {
+    if (source.startsWith(left) && source.endsWith(right)) {
+      const n = source.slice(left.length, -right.length);
+      if (/^\d+$/.test(n)) return ui(left) + n + ui(right);
+    }
+  }
+  return source;
+}
+function applyLanguage() {
+  document.documentElement.lang = uiLocale;
+  languageSelect.value = uiLocale;
+  for (const update of staticLabels) update();
+  if (inbox) {
+    document.title = ui('ToolOne · 本机助手确认');
+    if (!KEY) $('inboxMessage').textContent = ui('请从本机助手发起新的请求。');
+  } else if (headless) {
+    if (privatePanel) $('accessHint').textContent = ui('已通过 Tailscale 私网连接。');
+    $('pcScan').textContent = ui('扫描服务器');
+    $('stdioHelp').textContent = ui('仅用于服务器上独立启动的客户端。需要网页审批或回答提问时，请连接已运行的 HTTP MCP 服务。');
+  }
+  // Rebuild language-dependent controls without restarting the service or
+  // losing the tab, server login, approval session or a one-time link.
+  if (!S) return;
+  shown = {pre:shown.pre};
+  pcKey = vcKey = '';
+  pcDirty = false;
+  draw(S);
+  if (tab === 'storage' && stData) {
+    const days = $('stDays').value, limit = $('stLimit').value;
+    stRender(stData);
+    $('stDays').value = days;
+    $('stLimit').value = limit;
+  }
+  if (tab === 'logs') void loadLogs();
+}
+async function setPanelLanguage(code, remember) {
+  if (![...languageSelect.options].some(o => o.value === code)) return;
+  languageSelect.disabled = true;
+  try {
+    let next = {};
+    if (code !== 'zh-CN') {
+      const r = await fetch('/panel-languages/' + code + '.json', {cache:'no-store'});
+      if (!r.ok) throw Error();
+      next = await r.json();
+      if (!next || typeof next['界面语言'] !== 'string') throw Error();
+    }
+    messages = next;
+    uiLocale = code;
+    if (remember) {
+      try { localStorage.setItem(languageKey, code); } catch { /* Private mode: this tab only. */ }
+    }
+    applyLanguage();
+  } catch {
+    languageSelect.value = uiLocale;
+    if (remember) toast(ui(TOOL_ERR));
+  } finally {
+    languageSelect.disabled = false;
+  }
+}
+const HELP=uiLabels({readonly:'只读：可以查看和搜索，不能改文件或运行命令。',careful:'谨慎：改文件自动执行（可撤销），每条命令都要你确认。浏览器和桌面只能看，不能操作。',auto:'自动：改文件和普通命令直接执行。删除、推送、改系统设置这类有风险的命令仍会问你，但识别不可能完全，请只处理可信的项目。',full:'完全放行：所有命令都直接执行，包括删除、推送和改系统设置，不再询问。命令造成的损失无法撤销，建议只在你盯着的时候短时间使用。'});
+const TOOL_ERR='连接不上 ToolOne，请重新运行启动脚本。',TABS=uiLabels({home:'总览',clients:'已连接',access:'权限',tools:'功能',plugins:'插件',credentials:'凭据',storage:'存储',logs:'记录'});
+const WARN=uiLabels({
   full:'命令全部直接执行，不再问你？\n\n包括删除文件、推送代码和修改系统设置，命令造成的损失无法撤销。网页或文件里的恶意文字也可能诱导助手这样做。',
   everything:'给予全部权限？\n\n会同时打开三项：\n1. 所有命令直接执行，不再询问\n2. 读写整台电脑的文件\n3. 读写受保护的位置，包括密码、密钥和浏览器登录资料\n\n读到的内容会发给对应的 AI 服务，发出去收不回来。命令造成的损失无法撤销。',
   allFiles:'开放整台电脑的文件？\n\n助手将能读写所有磁盘里的文档、照片等个人文件，读到的内容会发给对应的 AI 服务。改动可以撤销，随时可以在这里关掉。',
   unlocked:'开放受保护的位置？\n\n助手将能读到密码、密钥和浏览器登录资料，并能修改系统目录和开机启动项。这些内容会发给对应的 AI 服务，发出去就收不回来。\n\n建议只在需要时打开，用完关掉。',
   unmask:'不再遮盖密钥？\n\n助手读到的密钥会原样发给对应的 AI 服务。',
   agents:'打开“派活给本机助手”？\n\n网页助手将能启动你电脑上的 Claude Code、Codex 等，并查看它们以前的对话。具体用哪个，还要在下面单独打开。',
-  browser:'打开“控制浏览器”？\n\n助手会使用一个单独的浏览器窗口。你在那个窗口登录过的网站，它都能以你的身份操作。',
+  browser:headless?'打开服务器上的无界面浏览器？助手将使用独立的浏览器配置，可以操作其中已登录的网站。':'打开“控制浏览器”？\n\n助手会使用一个单独的浏览器窗口。你在那个窗口登录过的网站，它都能以你的身份操作。',
   desktop:'打开“控制桌面”？\n\n助手将能看到你的屏幕，并用鼠标键盘操作其他程序。屏幕内容会发给对应的 AI 服务。',
-  plugins:'打开“外部插件”？\n\n只有被授权的助手才能使用已启用的插件工具。插件可能读写文件或访问网络，请先核对来源。'};
+  plugins:'打开“外部插件”？\n\n只有被授权的助手才能使用已启用的插件工具。插件可能读写文件或访问网络，请先核对来源。'});
 let S,shown={},hide,tab='home';
 try{tab=TABS[location.hash.slice(1)]?location.hash.slice(1):'home';}catch{}
 function el(t,props={},...kids){const n=Object.assign(document.createElement(t),props);n.append(...kids.flat().filter(k=>k!=null&&k!==false));return n;}
 function toast(m){$('toast').textContent=m;$('toast').hidden=false;clearTimeout(hide);hide=setTimeout(()=>{$('toast').hidden=true;},Math.min(12000,3000+m.length*60));}
 async function api(name,body){
   const r=await fetch('/api/'+name,{method:body?'POST':'GET',headers:{'x-toolone':KEY},body:body&&JSON.stringify(body)});
-  const j=await r.json();if(r.status===401){if(inbox)throw new Error('请求已失效。');if(headless)KEY='';location.reload();}if(!r.ok)throw new Error(j.error);return j;
+  const j=await r.json();if(r.status===401){if(inbox)throw new Error(ui('请求已失效。'));if(headless)KEY='';location.reload();}if(!r.ok)throw new Error(uiMessage(j.error));return j;
 }
 async function act(name,body,btn){
   if(btn)btn.disabled=true;
-  try{const r=await api(name,body);if(r.message)toast(r.message);draw(r.state);return r;}
-  catch(e){toast(e instanceof TypeError?TOOL_ERR:e.message);return null;}
+  try{const r=await api(name,body);if(r.message)toast(uiMessage(r.message));draw(r.state);return r;}
+  catch(e){toast(e instanceof TypeError?ui(TOOL_ERR):e.message);return null;}
   finally{if(btn)btn.disabled=false;}
 }
 const button=(text,fn,cls='')=>{const b=el('button',{textContent:text,className:cls});b.onclick=()=>fn(b);return b;};
-const ago=t=>{if(!t)return'还没有用过';const s=Math.max(0,(Date.now()-t)/1000);return s<60?'刚刚':s<3600?Math.floor(s/60)+' 分钟前':s<86400?Math.floor(s/3600)+' 小时前':new Date(t).toLocaleDateString();};
-const secs=ms=>(ms/1000).toFixed(ms<10000?1:0)+' 秒';
+const ago=t=>{if(!t)return ui('还没有用过');const s=Math.max(0,(Date.now()-t)/1000);if(s>=60&&s<86400)return new Intl.RelativeTimeFormat(uiLocale).format(-Math.floor(s/(s<3600?60:3600)),s<3600?'minute':'hour');return s<60?ui('刚刚'):new Date(t).toLocaleDateString(uiLocale);};
+const secs=ms=>(ms/1000).toFixed(ms<10000?1:0)+ui(' 秒');
 // Redraw a list only when its data changed, so buttons do not jump under the pointer.
 function fill(id,data,make,empty=''){const k=JSON.stringify(data)+(data.length?'':empty);if(shown[id]===k)return;const box=$(id);if(box.contains(document.activeElement)&&/^(SELECT|INPUT|TEXTAREA)$/.test(document.activeElement.tagName)&&document.activeElement.type!=='checkbox')return;shown[id]=k;box.replaceChildren(...(data.length?data.map(make):empty?[el('p',{className:'soft',textContent:empty})]:[]));}
 const row=(main,sub,...b)=>el('div',{className:'row'},el('div',{className:'t'},el('div',{className:'cut',textContent:main,title:main}),el('div',{className:'soft cut',textContent:sub,title:sub})),...b);
@@ -414,26 +551,26 @@ function mappingDraft(){
   return {id:mappingId,sourceStyle:$('mappingStyle').value,sourcePrefix:$('mappingSource').value.trim(),
     targetRootId:$('mappingRoot').value,targetSubdir:$('mappingSubdir').value.trim()};
 }
-async function copy(t){try{await navigator.clipboard.writeText(t);toast('已复制。');}catch{toast('复制失败，请手动选中复制。');}}
+async function copy(t){try{await navigator.clipboard.writeText(t);toast(ui('已复制。'));}catch{toast(ui('复制失败，请手动选中复制。'));}}
 /** A checkbox that asks first when switching on something with consequences. */
 function toggle(on,title,sub,change,warn){const i=el('input',{type:'checkbox',checked:on});i.onchange=async()=>{const want=i.checked;if(want&&warn&&!confirm(warn)){i.checked=false;return;}shown={};if(!await change(want))i.checked=!want;};return el('label',{className:'sw'},i,el('span',{},title,el('span',{className:'soft',textContent:sub})));}
-function bind(id,action,warnOn,warnOff){$(id).onchange=async e=>{const want=e.target.checked,w=want?warnOn:warnOff;if(w&&!confirm(w)){e.target.checked=!want;return;}await act(action,{on:want});e.target.checked=!!S[id];};}
+function bind(id,action,warnOn,warnOff){$(id).onchange=async e=>{const want=e.target.checked,w=want?warnOn:warnOff;if(w&&!confirm(typeof w==="function"?w():ui(w))){e.target.checked=!want;return;}await act(action,{on:want});e.target.checked=!!S[id];};}
 
-const modeOptions=(s,now)=>[['inherit','跟随总模式'],...Object.entries(s.modes)].map(([k,v])=>el('option',{value:k,textContent:v,selected:k===now}));
+const modeOptions=(s,now)=>[['inherit',ui('跟随总模式')],...Object.entries(s.modes)].map(([k,v])=>el('option',{value:k,textContent:ui(v),selected:k===now}));
 function addClientFolder(id){chooseFolder(id)}
 const chooser=$('folderDialog');
 let folderRequest=0;
 function chooseFolder(id,onScan,restore=false){
   const restricted=id&&!S.allFiles;
-  $('folderTitle').textContent=restore?'恢复到其他目录':onScan?'选择插件扫描目录':id?'限定助手的文件范围':headless?'共享服务器文件夹':'共享文件夹';
-  $('folderSave').textContent=restore?'恢复到此目录':onScan?'保存并扫描':id?'限定到此目录':'共享此目录';
-  $('folderPath').placeholder=headless?'服务器上的绝对路径':'输入完整路径后点前往';
+  $('folderTitle').textContent=restore?ui('恢复到其他目录'):onScan?ui('选择插件扫描目录'):id?ui('限定助手的文件范围'):headless?ui('共享服务器文件夹'):ui('共享文件夹');
+  $('folderSave').textContent=restore?ui('恢复到此目录'):onScan?ui('保存并扫描'):id?ui('限定到此目录'):ui('共享此目录');
+  $('folderPath').placeholder=headless?ui('服务器上的绝对路径'):ui('输入完整路径后点前往');
   const browse=async path=>{
     const n=++folderRequest;
     $('folderSave').disabled=true;
     $('folderUp').disabled=true;
     $('folderItems').replaceChildren();
-    $('folderNote').textContent='正在读取目录…';
+    $('folderNote').textContent=ui('正在读取目录…');
     $('folderPath').value=path||'';
     try{
       const {data:d}=await api('folders',{path,id});
@@ -441,7 +578,7 @@ function chooseFolder(id,onScan,restore=false){
       $('folderPath').value=d.current;
       $('folderUp').disabled=!d.up;
       $('folderUp').onclick=()=>browse(d.up);
-      $('folderNote').textContent=restore?'选择已有目录，不会共享此目录或覆盖同名文件。':onScan?'可粘贴绝对路径并点“前往”。扫描当前目录及两层子目录，不会共享文件。':d.more?'只显示前 300 个目录，可输入完整路径。':d.children.length?'选择子目录可进入，确认后才会共享。':'没有可浏览的子目录。';
+      $('folderNote').textContent=restore?ui('选择已有目录，不会共享此目录或覆盖同名文件。'):onScan?ui('可粘贴绝对路径并点“前往”。扫描当前目录及两层子目录，不会共享文件。'):d.more?ui('只显示前 300 个目录，可输入完整路径。'):d.children.length?ui('选择子目录可进入，确认后才会共享。'):ui('没有可浏览的子目录。');
       $('folderItems').replaceChildren(...d.children.map(c=>button(c.name,()=>browse(c.path))));
       $('folderLinks').replaceChildren(...d.shortcuts.map(f=>button(f,()=>browse(f))));
       $('folderSave').disabled=false;
@@ -468,31 +605,32 @@ function chooseFolder(id,onScan,restore=false){
 $('folderCancel').onclick=()=>chooser.close();
 function client(c){
   const s=S,p=c.perm,limited=!!p.roots;
-  const pick=el('select',{ariaLabel:c.name+' 的权限模式'},modeOptions(s,p.mode));pick.onchange=()=>{pick.blur();shown.conns='';act('client',{id:c.id,mode:pick.value});};
-  const kinds=Object.entries(s.groupInfo).map(([k,[title]])=>{const i=el('input',{type:'checkbox',checked:!limited&&s.groups[k]&&p.groups[k]!==false,disabled:limited||!s.groups[k]});i.onchange=()=>{shown.conns='';act('client',{id:c.id,groups:{...p.groups,[k]:i.checked}});};return el('label',{title:s.groups[k]?'':'总开关没有打开，请到“功能”页打开'},i,title);});
+  const pick=el('select',{ariaLabel:c.name+ui(' 的权限模式')},modeOptions(s,p.mode));pick.onchange=()=>{pick.blur();shown.conns='';act('client',{id:c.id,mode:pick.value});};
+  const kinds=Object.entries(s.groupInfo).map(([k,[title]])=>{const i=el('input',{type:'checkbox',checked:!limited&&s.groups[k]&&p.groups[k]!==false,disabled:limited||!s.groups[k]});i.onchange=()=>{shown.conns='';act('client',{id:c.id,groups:{...p.groups,[k]:i.checked}});};return el('label',{title:s.groups[k]?'':ui('总开关没有打开，请到“功能”页打开')},i,ui(title));});
   return el('div',{className:'client'+(p.paused||c.stale?' off':'')},
-    el('div',{className:'top'},el('span',{className:'dot '+(p.paused?'err':c.live?'on':''),title:c.live?'正在使用':''}),el('span',{className:'name',textContent:c.name}),
-      c.service!==c.name?el('span',{className:'tag',textContent:c.service}):null,p.paused?el('span',{className:'tag',textContent:'已暂停'}):null,c.stale?el('span',{className:'tag',textContent:'地址已变，连不上了'}):null,el('span',{className:'grow'}),
-      button('改名',()=>{const n=prompt('给这个助手起个名字：',c.name);if(n)act('client',{id:c.id,name:n});}),button(p.paused?'恢复':'暂停',b=>act('client',{id:c.id,paused:!p.paused},b)),
-      button('吊销',b=>{if(confirm('吊销“'+c.name+'”？\n\n它的凭证立即作废，正在运行的命令会停止。要再用需重新配对或生成新密钥。'))act('revoke',{id:c.id},b);},'danger')),
-    el('div',{className:'facts'},['最近使用 '+c.when,'调用 '+c.calls+' 次'+(c.errors?'，出错 '+c.errors:''),c.last&&'上次：'+c.last,c.ip&&'来自 '+c.ip,'连接于 '+new Date(c.created*1000).toLocaleDateString(),(c.kind==='direct'?'直连到期 ':c.kind==='key'?'密钥到期 ':'不用的话到期 ')+new Date(c.until*1000).toLocaleDateString(),c.host].filter(Boolean).map(t=>el('span',{textContent:t}))),
-    el('div',{className:'btns'},el('span',{className:'soft',textContent:'权限模式'}),pick,el('span',{className:'soft',textContent:'文件范围'}),
-      limited?el('span',{textContent:'只限 '+(p.roots.join('；')||'（没有文件夹）')}):el('span',{textContent:'跟随总设置'}),button(limited?'再加一个文件夹':'只限某个文件夹',b=>addClientFolder(c.id,b)),limited?button('取消限制',b=>act('client',{id:c.id,roots:null},b)):null),
-    el('div',{className:'checks btns'},kinds),limited?el('p',{className:'soft',textContent:'限定后只能用文件工具，文件夹还必须在总共享范围内。'}):null);
+    el('div',{className:'top'},el('span',{className:'dot '+(p.paused?'err':c.live?'on':''),title:c.live?ui('正在使用'):''}),el('span',{className:'name',textContent:c.name}),
+      c.service!==c.name?el('span',{className:'tag',textContent:c.service}):null,p.paused?el('span',{className:'tag',textContent:ui('已暂停')}):null,c.stale?el('span',{className:'tag',textContent:ui('地址已变，连不上了')}):null,el('span',{className:'grow'}),
+      button(ui('改名'),()=>{const n=prompt(ui('给这个助手起个名字：'),c.name);if(n)act('client',{id:c.id,name:n});}),button(p.paused?ui('恢复'):ui('暂停'),b=>act('client',{id:c.id,paused:!p.paused},b)),
+      button(ui('吊销'),b=>{if(confirm(ui('吊销“')+c.name+ui('”？\n\n它的凭证立即作废，正在运行的命令会停止。要再用需重新配对或生成新密钥。')))act('revoke',{id:c.id},b);},'danger')),
+    el('div',{className:'facts'},[ui('最近使用 ')+c.when,ui('调用 ')+c.calls+ui(' 次')+(c.errors?ui('，出错 ')+c.errors:''),c.last&&ui('上次：')+c.last,c.ip&&ui('来自 ')+c.ip,ui('连接于 ')+new Date(c.created*1000).toLocaleDateString(uiLocale),(c.kind==='direct'?ui('直连到期 '):c.kind==='key'?ui('密钥到期 '):ui('不用的话到期 '))+new Date(c.until*1000).toLocaleDateString(uiLocale),c.host].filter(Boolean).map(t=>el('span',{textContent:t}))),
+    el('div',{className:'btns'},el('span',{className:'soft',textContent:ui('权限模式')}),pick,el('span',{className:'soft',textContent:ui('文件范围')}),
+      limited?el('span',{textContent:ui('只限 ')+(p.roots.join('；')||ui('（没有文件夹）'))}):el('span',{textContent:ui('跟随总设置')}),button(limited?ui('再加一个文件夹'):ui('只限某个文件夹'),b=>addClientFolder(c.id,b)),limited?button(ui('取消限制'),b=>act('client',{id:c.id,roots:null},b)):null),
+    el('div',{className:'checks btns'},kinds),limited?el('p',{className:'soft',textContent:ui('限定后只能用文件工具，文件夹还必须在总共享范围内。')}):null);
 }
 function drawPending(s){
   $('asks').hidden=!s.approvals.length;
-  fill('askList',s.approvals,a=>el('div',{className:'row'},el('div',{className:'t'},el('div',{textContent:visible(a.who+' · '+a.shell+' · '+a.cwd)}),el('pre',{textContent:visible(a.command)}),el('div',{className:'soft',textContent:a.reasons.length?'原因：'+a.reasons.join('；'):'谨慎模式：每条命令都要确认'}),
-    el('div',{className:'btns'},button('允许一次',b=>act('answer',{id:a.id,choice:'once'},b),'main'),a.remember&&button('本次启动内都允许此命令',b=>act('answer',{id:a.id,choice:'always'},b)),button('拒绝',b=>act('answer',{id:a.id,choice:'no'},b),'danger')))));
+  fill('askList',s.approvals,a=>el('div',{className:'row'},el('div',{className:'t'},el('div',{textContent:visible(a.who+' · '+a.shell+' · '+a.cwd)}),el('pre',{textContent:visible(a.command)}),el('div',{className:'soft',textContent:a.reasons.length?ui('原因：')+a.reasons.map(ui).join(' · '):ui('谨慎模式：每条命令都要确认')}),
+    el('div',{className:'btns'},button(ui('允许一次'),b=>act('answer',{id:a.id,choice:'once'},b),'main'),a.remember&&button(ui('本次启动内都允许此命令'),b=>act('answer',{id:a.id,choice:'always'},b)),button(ui('拒绝'),b=>act('answer',{id:a.id,choice:'no'},b),'danger')))));
   $('qs').hidden=!s.questions.length;
-  fill('qList',s.questions,q=>{const i=el('input',{type:'text',placeholder:'回答（可以不填）',maxLength:2000,ariaLabel:'回答'});return el('div',{className:'row'},el('div',{className:'t'},el('div',{className:'soft',textContent:q.who}),el('pre',{textContent:q.message}),el('div',{className:'url'},i),el('div',{className:'btns'},(q.choices.length?q.choices:['好了']).map((c,n)=>button(c,b=>{b.blur();act('reply',{id:q.id,text:[c,i.value.trim()].filter(Boolean).join('：')},b);},n?'':'main')),button('不处理',b=>act('reply',{id:q.id,text:null},b)))));});
+  fill('qList',s.questions,q=>{const i=el('input',{type:'text',placeholder:ui('回答（可以不填）'),maxLength:2000,ariaLabel:ui('回答')});return el('div',{className:'row'},el('div',{className:'t'},el('div',{className:'soft',textContent:q.who}),el('pre',{textContent:q.message}),el('div',{className:'url'},i),el('div',{className:'btns'},(q.choices.length?q.choices:[ui('好了')]).map((c,n)=>button(c,b=>{b.blur();act('reply',{id:q.id,text:[c,i.value.trim()].filter(Boolean).join('：')},b);},n?'':'main')),button(ui('不处理'),b=>act('reply',{id:q.id,text:null},b)))));});
 
 }
 function visible(value){return String(value).replace(/[\0-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069\u200b-\u200f\ufeff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))}
 function draw(s){
   if(inbox){
+    S=s;
     drawPending(s);
-    $('inboxMessage').textContent=s.approvals.length||s.questions.length?'请核对来源和完整内容，确认后再允许。':'暂无待处理请求，可以关闭此标签页。';
+    $('inboxMessage').textContent=s.approvals.length||s.questions.length?ui('请核对来源和完整内容，确认后再允许。'):ui('暂无待处理请求，可以关闭此标签页。');
     return;
   }
   S=s;const t=s.tunnel;
@@ -504,108 +642,112 @@ function draw(s){
   $('languageSettings').hidden = outdated;
   if (outdated) {
     $('upgrade').hidden = !s.wrapped;
-    $('oldHelp').textContent = '当前服务 v' + s.version + ' 需要重启才能使用新版功能。' +
-      (s.wrapped ? '请先保存工作。' : '请点击右上角“退出 ToolOne”，然后重新运行启动脚本。');
+    $('oldHelp').textContent = ui('当前服务 v') + s.version + ui(' 需要重启才能使用新版功能。') +
+      (s.wrapped ? ui('请先保存工作。') : ui('请点击右上角“退出 ToolOne”，然后重新运行启动脚本。'));
   } else if (!$('aiLanguage').disabled) $('aiLanguage').value = s.aiLanguage;
   const supportsClose = !headless && s.trackTabs === true;
   $('lockServer').hidden=!headless;
-  if(headless)$('typed').placeholder='服务器目录的绝对路径，例如 /srv/project';
+  if(headless)$('typed').placeholder=ui('服务器目录的绝对路径，例如 /srv/project');
   $('closePref').hidden=!supportsClose;
   if(supportsClose){
     if(!$('exitOnClose').disabled)$('exitOnClose').checked=s.exitOnClose;
     trackPanelTab();
   }
-  $('closeHint').textContent=headless?'服务器模式 · 关闭浏览器后继续运行':s.exitOnClose?'5 秒后停止任务并断开公网':'关闭标签页后继续运行';
-  $('live').replaceChildren(el('span',{className:'dot '+(s.paused?'err':'on')}),s.paused?'已暂停，所有调用都会被拒绝':'运行中 · v'+s.version);
-  fill('modes',Object.entries(s.modes).map(([k,v])=>[k,v,k===s.mode]),([k,v,on])=>{const b=button(v,b=>{if(k==='full'&&!confirm(WARN.full))return;act('mode',{mode:k},b);});b.setAttribute('aria-pressed',on);return b;});
-  $('modeHelp').textContent=(s.confirmFiles?HELP[s.mode].replace('改文件自动执行（可撤销）','改文件需确认').replace('改文件和普通命令','普通命令')+' 已启用文件修改逐次确认。':HELP[s.mode])+(headless?' 服务器上的审批、提问和配对码在本面板处理。':s.platform==='darwin'?' macOS 预览版 · 网页请求请在本面板确认，暂不支持桌面控制、PDF、OCR 和开机启动。':'');$('pause').textContent=s.paused?'恢复':'全部暂停';
+  $('closeHint').textContent=headless?ui('服务器模式 · 关闭浏览器后继续运行'):s.exitOnClose?ui('5 秒后停止任务并断开公网'):ui('关闭标签页后继续运行');
+  $('live').replaceChildren(el('span',{className:'dot '+(s.paused?'err':'on')}),s.paused?ui('已暂停，所有调用都会被拒绝'):ui('运行中 · v')+s.version);
+  fill('modes',Object.entries(s.modes).map(([k,v])=>[k,ui(v),k===s.mode]),([k,v,on])=>{const b=button(v,b=>{if(k==='full'&&!confirm(WARN.full))return;act('mode',{mode:k},b);});b.setAttribute('aria-pressed',on);return b;});
+  const confirmHelp = {
+    careful:ui('谨慎：修改文件和运行命令都需要确认。浏览器和桌面只能看，不能操作。'),
+    auto:ui('自动：修改文件需确认。普通命令直接执行，高风险命令仍会请求确认。风险识别可能不完整，请只处理可信的项目。')
+  };
+  $('modeHelp').textContent=(s.confirmFiles ? (confirmHelp[s.mode] || HELP[s.mode]+ui(' 已启用文件修改逐次确认。')) : HELP[s.mode])+(headless?ui(' 服务器上的审批、提问和配对码在本面板处理。'):s.platform==='darwin'?ui(' macOS 预览版 · 网页请求请在本面板确认，暂不支持桌面控制、PDF、OCR 和开机启动。'):'');$('pause').textContent=s.paused?ui('恢复'):ui('全部暂停');
   fill('tabs',Object.entries(TABS).map(([k,v])=>[k,v+(k==='clients'&&s.connections.length?' '+s.connections.length:''),k===tab]),([k,v,on])=>{const b=button(v,()=>go(k));b.setAttribute('role','tab');b.setAttribute('aria-selected',on);return b;});
   drawPending(s);
   const pairing=s.pairing.length>0;
   $('pairs').hidden=!pairing&&tab!=='home';
   $('pairs').classList.toggle('alert',pairing);
   $('jumpPairs').hidden=!pairing;
-  $('pairTitle').textContent=pairing?'8 位配对码 · 请核对请求来源':'8 位配对码 · 等待授权请求';
-  $('pairHelp').textContent=pairing?'仅填入你刚刚打开的 ToolOne 授权页。配对码 10 分钟内有效，陌生请求请拒绝。':
-    '在 Claude 点 Connect 或在 Gemini 点“下一个”。打开 ToolOne 授权页后，配对码才会显示在这里。快速直连无需配对码。';
-  fill('pairList',s.pairing,p=>el('div',{className:'row'},el('div',{className:'t'},el('div',{textContent:p.service+'（登录后返回 '+p.host+'）'+(p.ip?'，来自 '+p.ip:'')+' · '+new Date(p.until).toLocaleTimeString()+' 到期'}),el('div',{className:'code',textContent:p.code.slice(0,4)+' '+p.code.slice(4)})),button('复制配对码',()=>copy(p.code)),button('拒绝',b=>act('refuse',{id:p.id},b),'danger')));
+  $('pairTitle').textContent=pairing?ui('8 位配对码 · 请核对请求来源'):ui('8 位配对码 · 等待授权请求');
+  $('pairHelp').textContent=pairing?ui('仅填入你刚刚打开的 ToolOne 授权页。配对码 10 分钟内有效，陌生请求请拒绝。'):
+    ui('在 Claude 点 Connect 或在 Gemini 点“下一个”。打开 ToolOne 授权页后，配对码才会显示在这里。快速直连无需配对码。');
+  fill('pairList',s.pairing,p=>el('div',{className:'row'},el('div',{className:'t'},el('div',{textContent:p.service+ui('（登录后返回 ')+p.host+'）'+(p.ip?ui('，来自 ')+p.ip:'')+' · '+new Date(p.until).toLocaleTimeString(uiLocale)+ui(' 到期')}),el('div',{className:'code',textContent:p.code.slice(0,4)+' '+p.code.slice(4)})),button(ui('复制配对码'),()=>copy(p.code)),button(ui('拒绝'),b=>act('refuse',{id:p.id},b),'danger')));
   // ----- home
-  const dots={on:'on',starting:'wait',action:'wait',error:'err',off:''},words={on:'公网连接已打开',starting:'正在连接…',action:'需要你操作',error:'连接中断',off:'没有打开，目前只有本机能访问'};
+  const dots={on:'on',starting:'wait',action:'wait',error:'err',off:''},words={on:ui('公网连接已打开'),starting:ui('正在连接…'),action:ui('需要你操作'),error:ui('连接中断'),off:ui('没有打开，目前只有本机能访问')};
   const note=[],link=/https:\/\/\S+/.exec(t.note||'');
-  if(t.note)note.push('。',link?t.note.slice(0,link.index):t.note,link?el('a',{href:link[0],textContent:link[0],target:'_blank',rel:'noreferrer'}):null);
+  if(t.note)note.push('。',uiMessage(link?t.note.slice(0,link.index):t.note),link?el('a',{href:link[0],textContent:link[0],target:'_blank',rel:'noreferrer'}):null);
   if(shown.t!==t.status+t.note){shown.t=t.status+t.note;$('tunnelState').replaceChildren(el('span',{className:'dot '+dots[t.status]}),words[t.status],...note.filter(Boolean));}
   $('online').hidden=t.status!=='on';$('offline').hidden=t.status!=='off';$('closeTunnel').hidden=t.status==='off';$('publicUrl').textContent=t.url+'/mcp';
   for(const b of document.querySelectorAll('[data-tunnel]'))b.disabled=b.dataset.tunnel!=='custom'&&!t.available[b.dataset.tunnel];
-  $('tunnelHelp').textContent=(t.available.tailscaleNote||'正在检查 Tailscale…')+' 这里的 Funnel 会把 MCP 接口开放到公网。仅用私网无需启用。Cloudflare 临时地址重启后会变。'+(t.available.cloudflare?'':' 没有安装 cloudflared。');
+  $('tunnelHelp').textContent=(ui(t.available.tailscaleNote)||ui('正在检查 Tailscale…'))+ui(' 这里的 Funnel 会把 MCP 接口开放到公网。仅用私网无需启用。Cloudflare 临时地址重启后会变。')+(t.available.cloudflare?'':ui(' 没有安装 cloudflared。'));
   if(!shown.pre){shown.pre=1;const saved={ngrok:'ngrokUrl',named:'cfUrl',custom:'custom'}[t.saved];if(saved)$(saved).value=t.customUrl;$('cfName').value=t.name||'';$('origins').value=s.origins.join(' ');}
   if(document.activeElement!==$('auto'))$('auto').checked=t.auto;$('auto').parentElement.hidden=t.status==='off';
   $('running').hidden=!s.jobs.length;
-  fill('jobList',s.jobs,j=>el('div',{className:'row'},el('div',{className:'t'},el('div',{className:'cut',textContent:j.who+' · '+j.state+' · '+j.command}),j.tail?el('pre',{textContent:j.tail}):null),button('停止',b=>act('stopJob',{id:j.id},b),'danger')));
-  fill('activity',s.activity.map(a=>({...a,when:ago(a.at)})),entry,'助手的每次调用都会显示在这里。');
-  fill('changes',s.changes.map(c=>({...c,when:ago(Date.parse(c.time))})),c=>row(c.title,c.who+' · '+c.when+(c.undone?' · 已撤销':c.storageStatus?' · '+c.storageStatus:''),c.undone||c.closed?null:button('撤销',async b=>{
-    b.disabled=true;try{const r=await api('undo',{id:c.id});toast(r.message);draw(r.state);}catch(e){toast(e.message);if(/force/.test(e.message)&&confirm(e.message.split('\n如果')[0]+'\n\n仍然还原？后来的修改也会留底。'))await act('undo',{id:c.id,force:true});}finally{b.disabled=false;}
-  })),'改过的文件会显示在这里，可以逐次撤销。');
+  fill('jobList',s.jobs,j=>el('div',{className:'row'},el('div',{className:'t'},el('div',{className:'cut',textContent:j.who+' · '+j.state+' · '+j.command}),j.tail?el('pre',{textContent:j.tail}):null),button(ui('停止'),b=>act('stopJob',{id:j.id},b),'danger')));
+  fill('activity',s.activity.map(a=>({...a,when:ago(a.at)})),entry,ui('助手的每次调用都会显示在这里。'));
+  fill('changes',s.changes.map(c=>({...c,when:ago(Date.parse(c.time))})),c=>row(c.title,c.who+' · '+c.when+(c.undone?ui(' · 已撤销'):c.storageStatus?' · '+c.storageStatus:''),c.undone||c.closed?null:button(ui('撤销'),async b=>{
+    b.disabled=true;try{const r=await api('undo',{id:c.id});toast(uiMessage(r.message));draw(r.state);}catch(e){toast(e.message);if(/force/.test(e.message)&&confirm(e.message.split('\n如果')[0]+ui('\n\n仍然还原？后来的修改也会留底。')))await act('undo',{id:c.id,force:true});}finally{b.disabled=false;}
+  })),ui('改过的文件会显示在这里，可以逐次撤销。'));
   // ----- clients
   $('revokeAll').hidden=!s.connections.length;
-  fill('conns',s.connections.map(c=>({...c,seen:0,when:ago(c.seen*1000),live:Date.now()/1000-c.seen<120,g:s.groups})),client,'还没有助手连接。打开公网连接后，在 Claude 或 Gemini 里添加这台电脑，它就会出现在这里。');
-  fill('attempts',s.attempts.map(a=>({...a,when:ago(a.at)})),a=>row(a.service+' · '+a.result,a.when+(a.ip?' · 来自 '+a.ip:'')+' · 返回 '+a.host),'还没有人请求连接。');
+  fill('conns',s.connections.map(c=>({...c,seen:0,when:ago(c.seen*1000),live:Date.now()/1000-c.seen<120,g:s.groups})),client,ui('还没有助手连接。打开公网连接后，在 Claude 或 Gemini 里添加这台电脑，它就会出现在这里。'));
+  fill('attempts',s.attempts.map(a=>({...a,when:ago(a.at)})),a=>row(a.service+' · '+uiMessage(a.result),a.when+(a.ip?ui(' · 来自 ')+a.ip:'')+ui(' · 返回 ')+a.host),ui('还没有人请求连接。'));
   if(shown.nm!==s.newMode){shown.nm=s.newMode;$('newMode').replaceChildren(...modeOptions(s,s.newMode));}
   // ----- access
   for(const k of ['askRisky','allFiles','unlocked','mask','confirmFiles'])$(k).checked=!!s[k];
-  $('askHelp').textContent={readonly:'现在是只读模式，不能运行命令。',careful:'现在是谨慎模式，每条命令都会问你。',auto:'删除、推送、改系统设置这类命令先请求确认，等你同意才执行。普通命令直接执行。',full:'已关闭，所有命令直接执行。'}[s.mode];
-  $('allState').textContent=s.everything?'已给予全部权限':'一次给予全部权限';$('everything').textContent=s.everything?'收回，恢复默认':'给予全部权限';$('everything').className=s.everything?'main':'danger';
-  $('scope').textContent=s.allFiles?'文件工具可以读写所有本机磁盘。右边的文件夹只决定默认位置。':'文件工具只能读写右边的文件夹。命令从那里启动，但不受文件夹限制。';
-  fill('roots',s.roots,r=>row(r.path,(r.ok?'':'找不到这个文件夹 · ')+(r===s.roots[0]?'默认位置':''),r===s.roots[0]?null:button('设为默认',b=>act('firstRoot',{path:r.path},b)),button('移除',b=>act('removeRoot',{path:r.path},b),'danger')),'还没有共享文件夹。');
+  $('askHelp').textContent={readonly:ui('现在是只读模式，不能运行命令。'),careful:ui('现在是谨慎模式，每条命令都会问你。'),auto:ui('删除、推送、改系统设置这类命令先请求确认，等你同意才执行。普通命令直接执行。'),full:ui('已关闭，所有命令直接执行。')}[s.mode];
+  $('allState').textContent=s.everything?ui('已给予全部权限'):ui('一次给予全部权限');$('everything').textContent=s.everything?ui('收回，恢复默认'):ui('给予全部权限');$('everything').className=s.everything?'main':'danger';
+  $('scope').textContent=s.allFiles?ui('文件工具可以读写所有本机磁盘。右边的文件夹只决定默认位置。'):ui('文件工具只能读写右边的文件夹。命令从那里启动，但不受文件夹限制。');
+  fill('roots',s.roots,r=>row(r.path,(r.ok?'':ui('找不到这个文件夹 · '))+(r===s.roots[0]?ui('默认位置'):''),r===s.roots[0]?null:button(ui('设为默认'),b=>act('firstRoot',{path:r.path},b)),button(ui('移除'),b=>act('removeRoot',{path:r.path},b),'danger')),ui('还没有共享文件夹。'));
   const targets=(s.mappingRoots||[]).filter(r=>r.ok);
   if(shown.mappingRoots!==JSON.stringify(targets)){
     const select=$('mappingRoot'), last=select.value;
     select.replaceChildren(...targets.map(r=>new Option(r.root,r.id)));
     if(targets.some(r=>r.id===last))select.value=last;
-    if(!targets.length)select.add(new Option('请先添加共享文件夹',''));
+    if(!targets.length)select.add(new Option(ui('请先添加共享文件夹'),''));
     shown.mappingRoots=JSON.stringify(targets);
   }
   $('saveMapping').disabled=!targets.length;
-  fill('pathMappings',s.mappings||[],r=>row(r.sourcePrefix,r.ok?r.destination:'目标不可用，请重新选择共享文件夹或移除此规则。',
-    button('编辑',()=>setMappingEditor(r)),button('移除',async b=>{if(await act('removePathMapping',{id:r.id},b)&&mappingId===r.id)setMappingEditor();},'danger')),'还没有设置路径映射。');
+  fill('pathMappings',s.mappings||[],r=>row(r.sourcePrefix,r.ok?r.destination:ui('目标不可用，请重新选择共享文件夹或移除此规则。'),
+    button(ui('编辑'),()=>setMappingEditor(r)),button(ui('移除'),async b=>{if(await act('removePathMapping',{id:r.id},b)&&mappingId===r.id)setMappingEditor();},'danger')),ui('还没有设置路径映射。'));
   // ----- tools
-  fill('groups',Object.entries(s.groupInfo).map(([k,[a,b]])=>[k,a,b,s.groups[k],k==='desktop'&&s.turn]),([k,a,b,on,turn])=>el('div',{},toggle(on,a,b,v=>act('group',{id:k,on:v}),WARN[k]),turn?el('div',{className:'btns'},el('span',{className:'soft',textContent:'“'+turn+'”正在操作桌面'}),button('释放',x=>act('release',{},x))):null));
-  fill('agents',s.agents,a=>a.file?toggle(a.on,a.title,a.file,v=>act('agent',{id:a.id,on:v})):el('div',{className:'sw soft'},a.title+'：没有安装'));
+  fill('groups',Object.entries(s.groupInfo).map(([k,[a,b]])=>[k,ui(a),ui(b),s.groups[k],k==='desktop'&&s.turn]),([k,a,b,on,turn])=>el('div',{},toggle(on,a,b,v=>act('group',{id:k,on:v}),WARN[k]),turn?el('div',{className:'btns'},el('span',{className:'soft',textContent:'“'+turn+ui('”正在操作桌面')}),button(ui('释放'),x=>act('release',{},x))):null));
+  fill('agents',s.agents,a=>a.file?toggle(a.on,a.title,a.file,v=>act('agent',{id:a.id,on:v})):el('div',{className:'sw soft'},a.title+ui('：没有安装')));
   drawStorageState(s);
   if(tab==='plugins') drawPlugins(s);
   else $('pcDetail').querySelectorAll('input[type=password]').forEach(n=>n.value='');
   if(tab==='credentials')drawVault(s);
   if(tab!=='credentials'&&$('vcState').childElementCount){$('vcState').replaceChildren();$('vcEntries').replaceChildren();vcKey=''}
-  if(headless)$('prefs').textContent=(privatePanel?'通过 Tailscale 私网管理。':'通过 SSH 转发管理。')+'重开浏览器时，在服务器安装目录运行 bash start.sh code 获取管理码。';
-  else fill('prefs',[[s.popup,s.awake,s.autostart]],()=>el('div',{},toggle(s.popup,'有待处理请求时自动打开浏览器','配对、命令审批或提问时，没有打开面板才会新开标签页',v=>act('popup',{on:v})),toggle(s.awake,'公网连接打开时不让电脑睡眠','屏幕仍会正常关闭',v=>act('awake',{on:v})),s.platform==='win32'&&toggle(s.autostart,'开机自动启动','登录 Windows 后在后台运行，没有黑色窗口',v=>act('autostart',{on:v}))));
+  if(headless)$('prefs').textContent=(privatePanel?ui('通过 Tailscale 私网管理。'):ui('通过 SSH 转发管理。'))+ui('重开浏览器时，在服务器安装目录运行 bash start.sh code 获取管理码。');
+  else fill('prefs',[[s.popup,s.awake,s.autostart]],()=>el('div',{},toggle(s.popup,ui('有待处理请求时自动打开浏览器'),ui('配对、命令审批或提问时，没有打开面板才会新开标签页'),v=>act('popup',{on:v})),toggle(s.awake,ui('公网连接打开时不让电脑睡眠'),ui('屏幕仍会正常关闭'),v=>act('awake',{on:v})),s.platform==='win32'&&toggle(s.autostart,ui('开机自动启动'),ui('登录 Windows 后在后台运行，没有黑色窗口'),v=>act('autostart',{on:v}))));
   $('restart').hidden=!s.wrapped;$('stdio').textContent=JSON.stringify({mcpServers:{toolone:s.stdio}},null,2);
-  const who=[['','全部助手'],...s.connections.map(c=>[c.id,c.name])];if(shown.lc!==JSON.stringify(who)){shown.lc=JSON.stringify(who);const v=$('logClient').value;$('logClient').replaceChildren(...who.map(([k,n])=>el('option',{value:k,textContent:n})));$('logClient').value=who.some(w=>w[0]===v)?v:'';}
-  document.title=(s.approvals.length||s.pairing.length||s.questions.length?'（待处理）':'')+'ToolOne 控制面板';
+  const who=[['',ui('全部助手')],...s.connections.map(c=>[c.id,c.name])];if(shown.lc!==JSON.stringify(who)){shown.lc=JSON.stringify(who);const v=$('logClient').value;$('logClient').replaceChildren(...who.map(([k,n])=>el('option',{value:k,textContent:n})));$('logClient').value=who.some(w=>w[0]===v)?v:'';}
+  document.title=(s.approvals.length||s.pairing.length||s.questions.length?ui('（待处理）'):'')+ui('ToolOne 控制面板');
 }
 const mark={ok:'on',running:'wait',error:'err'};
 const entry=a=>el('div',{className:'row'},el('span',{className:'dot '+mark[a.status],title:a.status}),el('div',{className:'t'},el('div',{className:'cut',textContent:a.title+(a.target?'  '+a.target:''),title:a.target}),el('div',{className:'soft cut',textContent:a.who+' · '+a.when+(a.ms!=null?' · '+secs(a.ms):'')+(a.error?' · '+a.error:''),title:a.error||''})));
 async function loadLogs(){const r=await act('logs',{client:$('logClient').value,errors:$('logErrors').checked});if(!r)return;
-  fill('logs',r.data.logs.map(a=>({...a,when:new Date(a.at).toLocaleString()})),entry,'没有记录。');
+  fill('logs',r.data.logs.map(a=>({...a,when:new Date(a.at).toLocaleString(uiLocale)})),entry,ui('没有记录。'));
   fill('metrics',r.data.metrics,m=>el('tr',{},[m.tool,m.calls,m.errors||'',secs(m.avg),secs(m.p95),secs(m.max)].map(v=>el('td',{textContent:v}))));}
 function go(k){tab=k;try{history.replaceState(null,'','#'+k);}catch{}for(const p of document.querySelectorAll('[data-page]'))p.hidden=p.dataset.page!==k;if(S)draw(S);scrollTo(0,0);if(k==='logs')loadLogs();}
 $('pause').onclick=e=>act('pause',{paused:!S.paused},e.target);
 bind('confirmFiles','confirmFiles','','停止逐次确认文件修改？');
-bind('askRisky','askRisky','',WARN.full);$('everything').onclick=e=>{const on=!S.everything;if(!on||confirm(WARN.everything))act('everything',{on},e.target);};
-bind('allFiles','allFiles',WARN.allFiles);bind('unlocked','unlocked',WARN.unlocked);bind('mask','mask','',WARN.unmask);
+bind('askRisky','askRisky','',()=>WARN.full);$('everything').onclick=e=>{const on=!S.everything;if(!on||confirm(WARN.everything))act('everything',{on},e.target);};
+bind('allFiles','allFiles',()=>WARN.allFiles);bind('unlocked','unlocked',()=>WARN.unlocked);bind('mask','mask','',()=>WARN.unmask);
 $('pick').onclick=()=>chooseFolder();
 $('addTyped').onclick=async e=>{if(await act('addRoot',{path:$('typed').value},e.target))$('typed').value='';};
-$('mappingStyle').onchange=e=>{$('mappingSource').placeholder=e.target.value==='win32'?'盘符:/projects/app':'/mnt/work/app';};
+$('mappingStyle').onchange=e=>{$('mappingSource').placeholder=e.target.value==='win32'?ui('盘符:/projects/app'):'/mnt/work/app';};
 $('saveMapping').onclick=async e=>{if(await act('savePathMapping',{mapping:mappingDraft()},e.target))setMappingEditor();};
 $('cancelMapping').onclick=()=>setMappingEditor();
 $('tryMapping').onclick=async e=>{
   const draft=mappingDraft();
   const r=await act('tryPathMapping',{input:$('mappingExample').value.trim(),...(draft.sourcePrefix&&{mapping:draft})},e.target);
-  $('mappingResult').textContent=r?'命中 '+(r.data.draft?'当前表单中的映射':r.data.id)+' → '+r.data.destination:'试算未通过。';
+  $('mappingResult').textContent=r?ui('命中 ')+(r.data.draft?ui('当前表单中的映射'):r.data.id)+' → '+r.data.destination:ui('试算未通过。');
 };
 for(const b of document.querySelectorAll('[data-tunnel]'))b.onclick=()=>act('tunnel',{kind:b.dataset.tunnel,customUrl:b.dataset.url?$(b.dataset.url).value.trim():'',name:b.dataset.name?$(b.dataset.name).value.trim():'',auto:$('auto').checked},b);
 $('closeTunnel').onclick=e=>act('tunnel',{kind:'none'},e.target);
 $('auto').onchange=e=>act('auto',{auto:e.target.checked});
 $('copyUrl').onclick=()=>copy($('publicUrl').textContent);$('copyStdio').onclick=()=>copy($('stdio').textContent);
-$('revokeAll').onclick=e=>{if(confirm('吊销全部助手？\n\n所有凭证立即作废，每个都要重新连接。'))act('revoke',{id:'all'},e.target);};
+$('revokeAll').onclick=e=>{if(confirm(ui('吊销全部助手？\n\n所有凭证立即作废，每个都要重新连接。')))act('revoke',{id:'all'},e.target);};
 $('newMode').onchange=e=>{const v=e.target.value;e.target.blur();act('newMode',{mode:v});};
 $('jumpPairs').onclick=()=>scrollTo(0,0);
 $('copyPanel').onclick=()=>copy($('panelAddress').textContent);
@@ -628,13 +770,13 @@ function drawAccess(s){
   $('directPane').hidden = !s.local || !Array.isArray(s.roots);
   if ($('directPane').hidden) return;
   const resource=directResource(s),box=$('directOut');
-  $('directTarget').textContent=resource===s.local?'仅限本机使用。网页助手需要先打开公网连接。':'公网地址 · '+new URL(resource).host;
+  $('directTarget').textContent=resource===s.local?ui('仅限本机使用。网页助手需要先打开公网连接。'):ui('公网地址 · ')+new URL(resource).host;
   const select=$('directRoot'), roots=s.roots.filter(r=>r.ok).map(r=>r.path);
   if(shown.directRoots!==JSON.stringify(roots)){
     const last=select.value;
     select.replaceChildren(...roots.map(path=>new Option(path,path)));
     if(roots.includes(last))select.value=last;
-    if(!roots.length)select.add(new Option('请先在权限页共享文件夹',''));
+    if(!roots.length)select.add(new Option(ui('请先在权限页共享文件夹'),''));
     shown.directRoots=JSON.stringify(roots);
   }
   if(!box.hidden&&(box.dataset.resource!==resource||!s.connections.some(c=>c.id===box.dataset.client)))hideDirect();
@@ -643,7 +785,7 @@ function drawAccess(s){
 $('manageDirect').onclick=()=>go('clients');
 $('makeDirect').onclick=async e=>{
   const b=e.target, resource=directResource(S), root=$('directRoot').value, days=Number($('directDays').value);
-  if(!root||!confirm('生成 '+days+' 天有效的直连链接？持有链接的人无需登录即可读取此文件夹。\n\n'+root+'\n'+new URL(resource).origin+'\n\n仅粘贴到可信客户端，切勿公开链接。'))return;
+  if(!root||!confirm(ui('生成 ')+days+ui(' 天有效的直连链接？持有链接的人无需登录即可读取此文件夹。\n\n')+root+'\n'+new URL(resource).origin+ui('\n\n仅粘贴到可信客户端，切勿公开链接。')))return;
   b.dataset.busy='1';
   const r=await act('createDirect',{name:$('directName').value,days,root,resource},b);
   delete b.dataset.busy;
@@ -656,11 +798,11 @@ $('makeDirect').onclick=async e=>{
   box.hidden=false;
   const code=el('code',{hidden:true,textContent:url});
   box.replaceChildren(
-    el('p',{textContent:'已生成 · '+days+' 天有效。粘贴到客户端的服务器网址栏，如有认证选项请选择“无”。'}),
-    el('div',{className:'btns'},button('复制直连链接',()=>copy(url),'main'),
-      button('显示完整链接',btn=>{code.hidden=!code.hidden;btn.textContent=code.hidden?'显示完整链接':'隐藏完整链接';}),
-      button('完成并隐藏',hideDirect)),code,
-    el('p',{className:'soft',textContent:'5 分钟后自动隐藏，之后无法找回。隐藏后链接仍可用，停用请到“已连接”吊销。'}));
+    el('p',{textContent:ui('已生成 · ')+days+ui(' 天有效。粘贴到客户端的服务器网址栏，如有认证选项请选择“无”。')}),
+    el('div',{className:'btns'},button(ui('复制直连链接'),()=>copy(url),'main'),
+      button(ui('显示完整链接'),btn=>{code.hidden=!code.hidden;btn.textContent=code.hidden?ui('显示完整链接'):ui('隐藏完整链接');}),
+      button(ui('完成并隐藏'),hideDirect)),code,
+    el('p',{className:'soft',textContent:ui('5 分钟后自动隐藏，之后无法找回。隐藏后链接仍可用，停用请到“已连接”吊销。')}));
   directTimer=setTimeout(hideDirect,300000);
 };
 window.addEventListener('pagehide',hideDirect);
@@ -680,38 +822,38 @@ function drawOAuth(s){
   $('geminiSetup').hidden=legacy;
   if(legacy)return;
   const r=s.registration;
-  $('regStatus').textContent=!r?'本次启动后还没收到自动注册请求。请确认公网已打开，服务器网址以 /mcp 结尾。':
-    '最近一次自动注册 · '+new Date(r.at).toLocaleTimeString()+' · HTTP '+r.status+' · '+(r.status===201?'注册成功，等待授权。':r.status===429?'请求过多，稍后重试或手动连接。':'注册未完成，请检查重定向 URI 或手动连接。');
+  $('regStatus').textContent=!r?ui('本次启动后还没收到自动注册请求。请确认公网已打开，服务器网址以 /mcp 结尾。'):
+    ui('最近一次自动注册 · ')+new Date(r.at).toLocaleTimeString(uiLocale)+' · HTTP '+r.status+' · '+(r.status===201?ui('注册成功，等待授权。'):r.status===429?ui('请求过多，稍后重试或手动连接。'):ui('注册未完成，请检查重定向 URI 或手动连接。'));
   if(!$('oauthOut').hidden&&!s.oauthClients.some(c=>c.id===$('oauthOut').dataset.client))hideOAuth();
-  fill('oauthList',s.oauthClients,c=>row('Gemini · '+c.id.slice(-8),c.redirectUri,button('删除客户端',async b=>{
-    if(confirm('删除这个 OAuth 客户端？通过它建立的连接和待配对请求都会失效。'))await act('deleteOAuth',{id:c.id},b);
+  fill('oauthList',s.oauthClients,c=>row('Gemini · '+c.id.slice(-8),c.redirectUri,button(ui('删除客户端'),async b=>{
+    if(confirm(ui('删除这个 OAuth 客户端？通过它建立的连接和待配对请求都会失效。')))await act('deleteOAuth',{id:c.id},b);
   },'danger')));
 }
 $('jumpOAuth').onclick=()=>{go('home');$('geminiSetup').open=true;$('redirectUri').focus();};
 $('makeOAuth').onclick=async e=>{
   const redirectUri=$('redirectUri').value.trim();
-  if(!redirectUri){$('redirectUri').focus();toast('请先粘贴 Gemini 复制的重定向 URI。');return;}
+  if(!redirectUri){$('redirectUri').focus();toast(ui('请先粘贴 Gemini 复制的重定向 URI。'));return;}
   const r=await act('createOAuth',{redirectUri},e.target);
   if(!r)return;
   const {id,secret}=r.data;
-  const line=(title,value)=>[el('div',{className:'soft',textContent:title}),el('div',{className:'url'},el('code',{textContent:value}),button('复制',()=>copy(value)))];
+  const line=(title,value)=>[el('div',{className:'soft',textContent:title}),el('div',{className:'url'},el('code',{textContent:value}),button(ui('复制'),()=>copy(value)))];
   $('redirectUri').value='';
   $('makeOAuth').disabled=true;
   $('oauthOut').dataset.client=id;
   $('oauthOut').hidden=false;
-  $('oauthOut').replaceChildren(el('p',{textContent:'请分别复制到 Gemini 的同名输入框。密钥只显示这一次，5 分钟后自动隐藏。'}),
-    ...line('客户端 ID',id),...line('客户端密钥',secret),button('已填好，隐藏凭据',hideOAuth));
+  $('oauthOut').replaceChildren(el('p',{textContent:ui('请分别复制到 Gemini 的同名输入框。密钥只显示这一次，5 分钟后自动隐藏。')}),
+    ...line(ui('客户端 ID'),id),...line(ui('客户端密钥'),secret),button(ui('已填好，隐藏凭据'),hideOAuth));
   secretTimer=setTimeout(hideOAuth,300000);
 };
 window.addEventListener('pagehide',hideOAuth);
 
 $('makeKey').onclick=async e=>{const r=await act('createKey',{name:$('keyName').value,days:Number($('keyDays').value)},e.target);if(!r)return;$('keyName').value='';
-  const base=S.tunnel.url||S.local.replace(/\/mcp$/,''),k=r.data.key,line=(t,v)=>[el('div',{className:'soft',textContent:t}),el('div',{className:'url'},el('code',{textContent:v}),button('复制',()=>copy(v)))];
-  $('keyOut').hidden=false;$('keyOut').replaceChildren(el('p',{textContent:'密钥只显示这一次，请现在复制。它等于一把钥匙，不要发给别人。'}),...line('密钥（填在 Bearer Token / API Key 处）',k),...line('MCP 地址',base+'/mcp'),...line('只能填一个地址时用这个（已含密钥）',base+'/k/'+k+'/mcp'),...line('OpenAPI 描述地址（Open WebUI、Dify、自定义 GPT）',base+'/openapi.json'),...line('OpenAPI，已含密钥',base+'/k/'+k+'/openapi.json'),button('我已保存，隐藏',()=>{$('keyOut').hidden=true;$('keyOut').replaceChildren();}));};
+  const base=S.tunnel.url||S.local.replace(/\/mcp$/,''),k=r.data.key,line=(t,v)=>[el('div',{className:'soft',textContent:t}),el('div',{className:'url'},el('code',{textContent:v}),button(ui('复制'),()=>copy(v)))];
+  $('keyOut').hidden=false;$('keyOut').replaceChildren(el('p',{textContent:ui('密钥只显示这一次，请现在复制。它等于一把钥匙，不要发给别人。')}),...line(ui('密钥（填在 Bearer Token / API Key 处）'),k),...line(ui('MCP 地址'),base+'/mcp'),...line(ui('只能填一个地址时用这个（已含密钥）'),base+'/k/'+k+'/mcp'),...line(ui('OpenAPI 描述地址（Open WebUI、Dify、自定义 GPT）'),base+'/openapi.json'),...line(ui('OpenAPI，已含密钥'),base+'/k/'+k+'/openapi.json'),button(ui('我已保存，隐藏'),()=>{$('keyOut').hidden=true;$('keyOut').replaceChildren();}));};
 /* PLUGIN_CENTER */
 /* STORAGE_UI */
-$('saveOrigins').onclick=async e=>{if(await act('origins',{text:$('origins').value},e.target))toast('已保存。');};
-$('restart').onclick=async e=>{if(confirm('重启 ToolOne？\n\n正在运行的命令会停止。'+(S.tunnel.kind==='cloudflare'?'Cloudflare 临时地址会变，连接器要重新添加。':'')))await act('quit',{restart:true},e.target);};
+$('saveOrigins').onclick=async e=>{if(await act('origins',{text:$('origins').value},e.target))toast(ui('已保存。'));};
+$('restart').onclick=async e=>{if(confirm(ui('重启 ToolOne？\n\n正在运行的命令会停止。')+(S.tunnel.kind==='cloudflare'?ui('Cloudflare 临时地址会变，连接器要重新添加。'):'')))await act('quit',{restart:true},e.target);};
 $('upgrade').onclick=()=>$('restart').click();
 let quitting=false,tabStream,leaving=false;
 async function trackPanelTab(){
@@ -734,46 +876,45 @@ $('aiLanguage').onchange = async e => {
 };
 $('exitOnClose').onchange=async e=>{
   const box=e.target,want=box.checked;
-  if(want&&!confirm('关闭最后一个面板标签页 5 秒后退出 ToolOne？正在运行的任务会停止，公网连接会断开，临时网址会失效。')){box.checked=false;return;}
+  if(want&&!confirm(ui('关闭最后一个面板标签页 5 秒后退出 ToolOne？正在运行的任务会停止，公网连接会断开，临时网址会失效。'))){box.checked=false;return;}
   const r=await act('exitOnClose',{on:want},box);
   box.checked=r?r.state.exitOnClose:!!S.exitOnClose;
 };
 $('quit').onclick=async e=>{
-  const extra=(S?.jobs?.length?'当前有 '+S.jobs.length+' 个任务正在运行。':'')+(S?.tunnel?.kind==='cloudflare'?'Cloudflare 临时网址将失效。':'');
-  if(!confirm('退出 ToolOne？\n\n将停止本机网页服务、运行中的任务和公网连接。'+extra))return;
+  const extra=(S?.jobs?.length?ui('当前有 ')+S.jobs.length+ui(' 个任务正在运行。'):'')+(S?.tunnel?.kind==='cloudflare'?ui('Cloudflare 临时网址将失效。'):'');
+  if(!confirm(ui('退出 ToolOne？\n\n将停止本机网页服务、运行中的任务和公网连接。')+extra))return;
   if(!await act('quit',{},e.target))return;
   quitting=true;
   hideOAuth();hideDirect();
-  const msg=el('h2',{role:'status',textContent:'正在退出 ToolOne…'});
+  const msg=el('h2',{role:'status',textContent:ui('正在退出 ToolOne…')});
   document.body.replaceChildren(el('main',{},el('section',{},msg)));
   for(let i=0;i<30;i++){
     await new Promise(resolve=>setTimeout(resolve,500));
     try{await fetch('/ping',{cache:'no-store',signal:AbortSignal.timeout(1500)});}
     catch(err){
       if(err.name==='TimeoutError')continue;
-      msg.textContent='ToolOne 已退出，可以关闭此标签页。';
-      document.title='ToolOne 已退出';
+      msg.textContent=ui('ToolOne 已退出，可以关闭此标签页。');
+      document.title=ui('ToolOne 已退出');
       return;
     }
   }
-  msg.textContent='未能确认退出，请刷新页面检查运行状态。';
+  msg.textContent=ui('未能确认退出，请刷新页面检查运行状态。');
 };
-$('check').onclick=async e=>{e.target.textContent='检查中…';const r=await act('doctor',{},e.target);e.target.textContent='重新检查';if(r)$('doctor').replaceChildren(...r.data.map(d=>el('div',{className:'row'},el('span',{className:'dot '+(d.ok?'on':d.ok===false?'err':''),title:d.ok?'正常':d.ok===false?'有问题':'可选'}),el('div',{className:'t'},el('div',{textContent:d.name}),el('div',{className:'soft',textContent:d.note})))));};
+$('check').onclick=async e=>{e.target.textContent=ui('检查中…');const r=await act('doctor',{},e.target);e.target.textContent=ui('重新检查');if(r)$('doctor').replaceChildren(...r.data.map(d=>el('div',{className:'row'},el('span',{className:'dot '+(d.ok?'on':d.ok===false?'err':''),title:d.ok?ui('正常'):d.ok===false?ui('有问题'):ui('可选')}),el('div',{className:'t'},el('div',{textContent:ui(d.name)}),el('div',{className:'soft',textContent:uiMessage(d.note)})))));};
 $('logRefresh').onclick=loadLogs;$('logClient').onchange=loadLogs;$('logErrors').onchange=loadLogs;
-async function tick(){if(quitting)return;try{const s=await api('state');if(quitting)return;draw(s);}catch(e){if(quitting)return;if(inbox){$('asks').hidden=$('qs').hidden=true;$('inboxMessage').textContent='无法连接本机助手，请检查客户端。';return;}$('live').replaceChildren(el('span',{className:'dot err'}),e instanceof TypeError&&e.message.includes('fetch')?TOOL_ERR:'面板加载失败，请刷新或重新启动 ToolOne。');}setTimeout(tick,document.hidden?5000:1500);}
+async function tick(){if(quitting)return;try{const s=await api('state');if(quitting)return;draw(s);}catch(e){if(quitting)return;if(inbox){$('asks').hidden=$('qs').hidden=true;$('inboxMessage').textContent=ui('无法连接本机助手，请检查客户端。');return;}$('live').replaceChildren(el('span',{className:'dot err'}),e instanceof TypeError&&e.message.includes('fetch')?ui(TOOL_ERR):ui('面板加载失败，请刷新或重新启动 ToolOne。'));}setTimeout(tick,document.hidden?5000:1500);}
 $('lockServer').onclick=()=>{KEY='';location.reload()};
 if(inbox){
   document.body.classList.add('inbox');
   $('inboxStatus').hidden=false;
   KEY=location.hash.match(/^#approval=([\w-]{32})$/)?.[1]||'';
   history.replaceState(null,'',location.pathname);
-  document.title='ToolOne · 本机助手确认';
+  $('inboxStatus').prepend(languagePicker);
   if(KEY)tick();else $('inboxMessage').textContent='请从本机助手发起新的请求。';
 }else if(headless){
-  if(privatePanel)$('accessHint').textContent='已通过 Tailscale 私网连接。';
-  $('pcScan').textContent='扫描服务器';
-  $('stdioHelp').textContent='仅用于服务器上独立启动的客户端。需要网页审批或回答提问时，请连接已运行的 HTTP MCP 服务。';
-  WARN.browser='打开服务器上的无界面浏览器？助手将使用独立的浏览器配置，可以操作其中已登录的网站。';
+
+
+  $('serverLogin').prepend(languagePicker);
   $('serverLogin').hidden=false;
   $('serverKey').focus();
   $('serverLogin').onsubmit=async e=>{
@@ -783,15 +924,34 @@ if(inbox){
     const token=$('serverKey').value.trim();$('serverKey').value='';
     try{
       const response=await fetch('/api/state',{cache:'no-store',headers:{'x-toolone':token}});
-      if(!response.ok){$('unlockError').textContent=response.status===403?'请核对访问设备和面板地址。':'管理码无效，请重新获取。';return}
+      if(!response.ok){$('unlockError').textContent=response.status===403?ui('请核对访问设备和面板地址。'):ui('管理码无效，请重新获取。');return}
       const state=await response.json();
       if(!state.headless)throw new Error();
       KEY=token;$('serverLogin').hidden=true;
+      $('modes').before(languagePicker);
       go(tab);draw(state);tick();
-    }catch{$('unlockError').textContent=privatePanel?'请检查 Tailscale 和服务器状态。':'请检查 SSH 转发和服务器状态。'}
+    }catch{$('unlockError').textContent=privatePanel?ui('请检查 Tailscale 和服务器状态。'):ui('请检查 SSH 转发和服务器状态。')}
     finally{$('unlock').disabled=false}
   };
 }else{go(tab);tick()}
+
+languageSelect.onchange = async () => {
+  const code = languageSelect.value;
+  if (code === uiLocale) return;
+  // A redraw can replace an unsaved permission form or password field.
+  const editing = pcDirty || [...document.querySelectorAll('#qs input,#vcState input,#vcEntries input,#pcDetail input')].some(
+    input => ['text','password'].includes(input.type) && input.value !== input.defaultValue);
+  if (editing && !confirm(ui('切换界面语言可能会丢失尚未保存的输入。是否继续？'))) {
+    languageSelect.value = uiLocale;
+    return;
+  }
+  await setPanelLanguage(code, true);
+};
+if (headless || inbox) applyLanguage();
+try {
+  const saved = localStorage.getItem(languageKey);
+  if (saved && saved !== uiLocale) void setPanelLanguage(saved, false);
+} catch { /* Storage may be blocked. The picker still works. */ }
 </script>
 </body>
 </html>

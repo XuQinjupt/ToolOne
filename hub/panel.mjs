@@ -376,6 +376,15 @@ export function panel(port, mcpPort, stopApp, inboxKey) {
         return respond(400,e instanceof UserError&&e.message.startsWith('Windows')?'本机凭据加密失败，未保存登录。':'登录未完成、已取消或回调已失效。请使用发起登录的浏览器重试。');
       }
     }
+    // Public panel translations contain no session data. Keep the same host
+    // and origin checks as the login page and allow only bundled filenames.
+    const catalog = /^\/panel-languages\/(en|zh-TW|ja|ko|es|fr|de)\.json$/.exec(req.url);
+    if (req.method === 'GET' && catalog) {
+      try {
+        const file = path.join(HUB, 'panel-languages', catalog[1] + '.json');
+        return send(200, fs.readFileSync(file, 'utf8'));
+      } catch { return send(404, '{"error":"catalog_unavailable"}'); }
+    }
     if (req.method === 'GET' && req.url === '/ping') {
       if(SERVER)res.setHeader('X-ToolOne-Instance',INSTANCE);
       return send(200, 'toolone', 'text/plain');

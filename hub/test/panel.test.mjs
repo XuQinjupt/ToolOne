@@ -57,6 +57,57 @@ test('功能页切换 AI 消息语言并保存到本机', { skip }, async () => 
     assert.equal(saved().aiLanguage, language);
   }
 });
+test('界面语言独立于 AI 消息，八种语言均能操作且刷新后保留', {skip}, async () => {
+  const savedAI = await js('return S.aiLanguage');
+  const original = saved().aiLanguage;
+  const expected = {
+    en:'Overview', 'zh-TW':'總覽', ja:'概要', ko:'개요', es:'Resumen', fr:'Accueil', de:'Übersicht', 'zh-CN':'总览'
+  };
+  const choose = async language => {
+    const value = JSON.stringify(language);
+    await js("const picker=$('panelLanguage');picker.value="+value+";picker.dispatchEvent(new Event('change'))");
+    await until("return !$('panelLanguage').disabled && document.documentElement.lang==="+value, language);
+  };
+  assert.equal(await js("return $('panelLanguage').options.length"), 8);
+  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:800,deviceScaleFactor:1,mobile:false});
+  for (const [language, home] of Object.entries(expected)) {
+    await choose(language);
+    assert.equal(await js("return $('tabs').firstChild.textContent"), home, language);
+    assert.ok(await js("return $('panelLanguage').value===uiLocale && $('panelLanguage').offsetWidth > 0"));
+    assert.equal(await js("return $('aiLanguage').options.length"), 2);
+    assert.equal(await js("return S.aiLanguage"), savedAI);
+    assert.equal(await js("return $('tabs').children.length"), 8);
+    for (const page of ['home','clients','access','tools','plugins','credentials','storage','logs']) {
+      const result = await js("go("+JSON.stringify(page)+");return document.documentElement.scrollWidth<=innerWidth");
+      assert.equal(result, true, language+' '+page);
+      if (language==='en') {
+        const untranslated = await js("return [...document.querySelectorAll('header button,.page:not([hidden]) h2,.page:not([hidden]) h3,.page:not([hidden]) button')].filter(x=>x.offsetWidth&&/[\\u3400-\\u9fff]/.test(x.textContent)).map(x=>x.id||x.tagName)");
+        assert.deepEqual(untranslated,[],page);
+      }
+    }
+    if (language === 'en') {
+      assert.equal(await js("return $('modes').firstChild.textContent"),'Read-only');
+      assert.equal(await js("return $('aiLanguage').labels[0].textContent"),'AI message language');
+      assert.equal(await js("return $('mappingExample').placeholder"),'Enter a source path');
+      assert.ok(await js("return WARN.everything.includes('passwords') && $('groups').textContent.includes('Browser control')"));
+      assert.equal(await js("return $('panelLanguage').getAttribute('aria-label')"), 'Interface language');
+      await js("go('tools')");
+      await cdp('Page.reload');
+      await sleep(400);
+      await until("return document.documentElement.lang==='en' && document.querySelector('#tabs button') && tab==='tools'");
+      assert.equal(await js("return $('tabs').firstChild.textContent"),home);
+      await shot('panel-en-mobile');
+      await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+      await shot('panel-en');
+      await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:800,deviceScaleFactor:1,mobile:false});
+    }
+  }
+  assert.equal(saved().aiLanguage,original);
+  assert.equal(await js("return document.documentElement.lang"),'zh-CN');
+  await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+  await js("go('home')");
+});
+
 test('存储页能提醒、取消清空、恢复原位和永久删除选中项',{skip},async()=>{
   const {manage}=await import('../files.mjs');
   for(const name of ['storage-a.txt','storage-b.txt'])fs.writeFileSync(path.join(root,name),Buffer.alloc(550000));
@@ -356,6 +407,9 @@ test('无界面模式必须输入管理码，锁定页面后需重新登录', {s
     const login="return document.querySelector('#serverLogin')?.hidden===false";
     await until(login);
     await shot('linux-login');
+    await js("return setPanelLanguage('de',true)");
+    assert.equal(await js("return $('unlock').textContent"),'Kontrollzentrum öffnen');
+    await js("return setPanelLanguage('zh-CN',true)");
     await js("$('serverKey').value="+JSON.stringify(session.key)+";$('unlock').click()");
     await until("return document.querySelector('#modes button')&&S.headless");
     assert.ok(await js("return $('closePref').hidden&&!$('pick').parentElement.hidden&&!$('lockServer').hidden"));

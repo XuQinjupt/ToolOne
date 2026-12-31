@@ -1,6 +1,6 @@
 # ToolOne · 浏览器控制面板
 
-**3.3.0-rc.10** 新增存储统计、回收站恢复与清理、容量提醒和可选保留期限。远程插件目录可一键添加 GitHub、Notion 和 Microsoft Learn，也可填写其他 HTTPS 服务地址。首次授权默认按需调用。扫描和加入插件不会启动程序，加入后默认停用。
+**3.3.0-rc.11** 为浏览器面板增加八种显示语言。AI 消息语言独立设置，仍支持简体中文和英语。
 
 ToolOne 是在自己电脑上运行的 MCP 服务。每位使用者安装自己的副本，单独选择共享文件夹和授权助手。不要把自己的公网连接地址、面板配置或密钥发给其他人。
 
@@ -13,13 +13,21 @@ Windows 可直接使用。macOS 和无界面 Linux 为预览版。Linux 请直�
 3. 打开 [控制面板](http://127.0.0.1:28811)。全新安装默认**只读、仅共享示例 workspace、公网关闭**。进入“权限”添加你的项目目录。新添加的目录排在第一位，相对路径从这里开始。
 4. 选择一种连接方式。接入后请助手“列出我的工作区”，核实目录再开放写入。需要改文件可以先用“谨慎”模式，同时在“功能”里关闭不需要的命令和 Git 操作。
 
+### 界面语言 / Display language
+
+使用面板顶部的地球图标选择 **简体中文、繁體中文、English、日本語、한국어、Español、Français、Deutsch**。首次打开默认简体中文。选择后立即切换，浏览器按面板地址保存偏好。若浏览器禁用了本地存储，选择仅在当前页面生效。登录服务器前也可以切换。
+
+Use the globe menu at the top of the panel. Your choice is saved in this browser for the current panel address. Changing it leaves the AI message language, file contents, commands and permission settings unchanged.
+
+语言包随程序提供，显示面板无需联网翻译。文件名、用户输入、命令输出、插件原文、历史记录和部分系统诊断信息可能保留原语言。
+
 ### AI 消息语言 / AI message language
 
 在控制面板的 **功能 → AI 消息语言** 选择 **English（英语）** 或 **简体中文**。新安装默认英语，旧配置升级后保留中文。设置自动保存，对所有助手生效。切换后请刷新连接器或重新连接助手，以更新客户端缓存的初始化说明和工具列表。
 
-此设置控制 ToolOne 生成的 MCP 连接指南、提示词、工具和参数说明、执行提示及报错，也适用于 REST 和 OpenAPI。面板保持中文。文件名、原文、命令输出、第三方插件内容和用户回复保留原样。助手最终回复的语言由助手和对话设置决定。
+此设置控制 ToolOne 生成的 MCP 连接指南、提示词、工具和参数说明、执行提示及报错，也适用于 REST 和 OpenAPI。界面语言可独立切换。文件名、原文、命令输出、第三方插件内容和用户回复保留原样。助手最终回复的语言由助手和对话设置决定。
 
-Choose **功能 → AI 消息语言 → English** in the local panel. New installations use English. Existing installations keep Chinese until changed. Refresh the connector or reconnect your assistant to update cached instructions. The setting applies to all assistants and leaves your data unchanged.
+Choose **Features → AI message language → English** in the local panel. New installations use English. Existing installations keep Chinese until changed. Refresh the connector or reconnect your assistant to update cached instructions. The setting applies to all assistants and leaves your data unchanged.
 
 ### 在浏览器里管理
 
@@ -154,7 +162,7 @@ SSH 只转发网页管理端口。ToolOne 默认仅监听回环地址。请勿�
 
 这些规则只管文件工具。命令以你的账号运行，不受它们限制。
 
-## 3.3.0-rc.10 使用提示
+## 3.3.0-rc.11 使用提示
 
 - 在「权限」打开「文件修改前逐次确认」，内置写入、编辑、整理和撤销需要在网页批准。每次请求最多等 45 秒，一次批准涵盖该请求列出的操作。预演、列出历史不需要批准。开关默认关闭，不改变原有读写权限。命令和插件可独立访问文件，请分别限制。无界面服务器需要审批时请用带网页面板的 HTTP 服务。
 - 在「插件」点「扫描本机」，或通过「扫描目录」选中含有主机插件清单的目录。支持部分 Cage 主机插件的 `plugin.json` 和 `externalMcpServers` 配置。只提取可独立运行的 MCP 启动信息。请先核对来源和启动参数。若想离线试用，点「手动添加」，选 `local-clock` 并检测，授权 `current_time` 给指定助手，保存后让它查询东京时间。
