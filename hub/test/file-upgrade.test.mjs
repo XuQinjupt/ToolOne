@@ -8,7 +8,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { data, root, put, get } from './setup.mjs';
 
 const { call, mcpServer } = await import('../tools.mjs');
-const { scope } = await import('../config.mjs');
+const { scope, config } = await import('../config.mjs');
 const run = (name, args) => call(name, args, 'file-upgrade');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const ok = result => {
@@ -18,6 +18,8 @@ const ok = result => {
 const edit = (file, old_text, new_text, extra = {}) => ({ path: file, old_text, new_text, ...extra });
 
 test('预演无写入，旧配置不迁移，同一个键可随后提交；提交后撤销', async () => {
+  // Match server startup. With an external test key the first config read initializes the vault.
+  config();
   put('plan.txt', 'max=2\n');
   const file = path.join(root, 'plan.txt'), configFile = path.join(data, 'config.json');
   const configBefore = fs.readFileSync(configFile);

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {data,setConfig} from './setup.mjs';
 setConfig({mode:'auto',groups:{plugins:true}});
-const {config,WIN}=await import('../config.mjs');
+const {config,WIN,SERVER}=await import('../config.mjs');
 const {addRemote,remotePlugins,probePlugin,manageCredential,manageVault,addPlugins,pluginLogin,endLogin,finishLogin,pluginState,configurePlugin,setPlugin,visiblePlugins,closePlugins}=await import('../plugins.mjs');
 const {call}=await import('../tools.mjs');
 const origin='https://mcp.example.test',url=origin+'/mcp',panel='http://127.0.0.1:28991';
@@ -192,12 +192,19 @@ test('取消、拒绝、移除和异源端点不会保留新授权',async t=>{
 });
 test('本机面板管理码保护登录，回调校验 cookie，授权成功仅自动检测',async t=>{
   const httpFetch=globalThis.fetch;
-  const {panel:createPanel}=await import('../panel.mjs');
+  const {panel:createPanel,publishPanelSession}=await import('../panel.mjs');
   const server=createPanel(28991,28990,()=>{});
   await new Promise(resolve=>server.listen(28991,'127.0.0.1',resolve));
   t.after(()=>{server.closeAllConnections();server.close()});
   const html=await (await httpFetch(panel+'/')).text();
-  const key=html.match(/let KEY='([\w-]+)'/)[1];
+  let key;
+  if(SERVER){
+    publishPanelSession(28991);
+    key=JSON.parse(fs.readFileSync(path.join(data,'panel-session.json'),'utf8')).key;
+    assert.ok(key && !html.includes(key));
+  }else{
+    key=html.match(/let KEY='([\w-]+)'/)[1];
+  }
   const invoke=(action,obj,authorized=true)=>httpFetch(panel+'/api/'+action,{method:'POST',headers:authorized?{'x-toolone':key}:{},body:JSON.stringify(obj)});
   mock(t);add();
   assert.equal((await invoke('loginPlugin',ref(),false)).status,401);

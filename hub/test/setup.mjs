@@ -3,6 +3,9 @@ import fs from 'node:fs';
 import {randomBytes} from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
+// Windows hosted runners may expose an 8.3 alias for the temporary directory.
+// Use its canonical path in both the fixture process and spawned services.
+if(process.platform==='win32')process.env.TEMP=process.env.TMP=fs.realpathSync.native(os.tmpdir());
 export const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'hubtest-')));
 export const root = path.join(base, '项目 一'), outside = path.join(base, 'outside'), data = path.join(base, 'data');
 for (const d of [root, outside, data]) fs.mkdirSync(d);

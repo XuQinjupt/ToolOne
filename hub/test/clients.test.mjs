@@ -63,7 +63,8 @@ test('限定文件夹后只剩文件工具，即使总设置开放了全部文�
   assert.equal((await panel('client', {id: one.id, roots: [outside]})).status, 400);
   await panel('removeRoot', {path: root});
   assert.match(await use(one, 'list_dir'), /没有可用/);
-  await panel('addRoot', {path: root});
+  const restored=await panel('addRoot', {path: root});
+  assert.equal(restored.status,200,restored.error);
   await panel('client', { id: one.id, roots: null });
 });
 test('任务只有自己看得到；吊销立即生效并停止它的命令，不影响别人', async () => {
